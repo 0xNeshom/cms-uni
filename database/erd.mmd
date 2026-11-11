@@ -1,0 +1,68 @@
+erDiagram
+    Users ||--o{ Contents : authors
+    Users ||--o{ UserRoles : has
+    Roles ||--o{ UserRoles : assigned_to
+    Roles ||--o{ RolePermissions : grants
+    Permissions ||--o{ RolePermissions : granted_by
+    Contents ||--o{ ContentCategories : categorized_by
+    Categories ||--o{ ContentCategories : contains
+    Contents ||--o{ ContentTags : tagged_with
+    Tags ||--o{ ContentTags : labels
+
+    Users {
+        bigint Id PK "IDENTITY"
+        nvarchar_150 FullName
+        nvarchar_255 Email UK "Case-insensitive unique"
+        nvarchar_255 PasswordHash
+        bit IsActive
+        datetime2 CreatedAt "UTC"
+    }
+    Roles {
+        bigint Id PK "IDENTITY"
+        nvarchar_50 Name UK
+        nvarchar_255 Description "Nullable"
+    }
+    Permissions {
+        bigint Id PK "IDENTITY"
+        nvarchar_100 Name UK
+        nvarchar_255 Description "Nullable"
+    }
+    UserRoles {
+        bigint UserId PK, FK
+        bigint RoleId PK, FK
+    }
+    RolePermissions {
+        bigint RoleId PK, FK
+        bigint PermissionId PK, FK
+    }
+    Contents {
+        bigint Id PK "IDENTITY"
+        nvarchar_255 Title
+        nvarchar_255 Slug UK
+        nvarchar_max Body
+        varchar_20 ContentType "article or page"
+        varchar_20 Status "draft, published or unpublished"
+        bigint AuthorId FK "Author deletion restricted"
+        datetime2 PublishedAt "Nullable unless published; UTC"
+        datetime2 CreatedAt "UTC"
+        datetime2 UpdatedAt "UTC; maintained by trigger"
+    }
+    Categories {
+        bigint Id PK "IDENTITY"
+        nvarchar_100 Name UK
+        nvarchar_150 Slug UK
+        nvarchar_max Description "Nullable"
+        datetime2 CreatedAt "UTC"
+    }
+    ContentCategories {
+        bigint ContentId PK, FK
+        bigint CategoryId PK, FK
+    }
+    Tags {
+        bigint Id PK "IDENTITY"
+        nvarchar_100 Name UK
+    }
+    ContentTags {
+        bigint ContentId PK, FK
+        bigint TagId PK, FK
+    }
