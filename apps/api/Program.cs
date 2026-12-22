@@ -17,6 +17,14 @@ builder.Services.AddAuthentication("session").AddCookie("session", o =>
     o.Cookie.SameSite = SameSiteMode.Lax;
     o.Cookie.SecurePolicy = securePolicy;
     o.ExpireTimeSpan = TimeSpan.FromHours(8);
+    o.Events.OnValidatePrincipal = async context =>
+    {
+        var id = context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier);
+        var db = context.HttpContext.RequestServices.GetRequiredService<Db>();
+        if (!long.TryParse(id, out var userId) ||
+            (await db.Query("SELECT Id FROM dbo.Users WHERE Id=@id AND IsActive=1", ("id", userId))).Count == 0)
+            context.RejectPrincipal();
+    };
     o.Events.OnRedirectToLogin = c => { c.Response.StatusCode = 401; return Task.CompletedTask; };
     o.Events.OnRedirectToAccessDenied = c => { c.Response.StatusCode = 403; return Task.CompletedTask; };
 });
@@ -152,20 +160,31 @@ foreach (var action in new[] { "publish", "unpublish" })
     });
 }
 
+var admin = app.MapGroup("/api/admin").RequireAuthorization();
+admin.AddEndpointFilter(async (ctx, next) =>
+{
+    var access = await Access(ctx.HttpContext.RequestServices.GetRequiredService<Db>(), Id(ctx.HttpContext));
+    var section = ctx.HttpContext.Request.Path.Value!.Split('/')[3];
+    var required = section switch
+    {
+        "categories" => "category.manage",
+        "tags" => "tag.manage",
+        "users" => "user.manage",
+        _ => "role.manage"
+    };
+    return access.Contains(required) ? await next(ctx) : Results.Forbid();
+});
+AdminEndpoints.Map(admin);
 app.Run();
 
 static long Id(HttpContext c) => long.Parse(c.User.FindFirstValue(ClaimTypes.NameIdentifier)!);
 static bool CanViewAny(HashSet<string> access) => access.Contains("content.edit_any") || access.Contains("content.delete_any");
 static bool CanViewOwn(HashSet<string> access) => access.Overlaps(["content.view_own", "content.edit_own", "content.delete_own", "content.publish"]);
-static async Task<string[]> RolesFor(Db db, long id) =>
-        (await db.Query("SELECT r.Name FROM dbo.Roles r JOIN dbo.UserRoles ur ON ur.RoleId=r.Id WHERE ur.UserId=@id ORDER BY r.Name", ("id", id)))
-        .Select(row => (string)row["name"]!).ToArray();
-
 static async Task<object?> UserInfo(Db db, long id)
 {
     var rows = await db.Query("SELECT Id,FullName,Email FROM dbo.Users WHERE Id=@id AND IsActive=1", ("id", id));
     if (rows.Count == 0) return null;
-    rows[0]["roles"] = await RolesFor(db, id);
+    rows[0]["roles"] = await AdminEndpoints.RolesFor(db, id);
     rows[0]["permissions"] = await Access(db, id);
     return rows[0];
 }
