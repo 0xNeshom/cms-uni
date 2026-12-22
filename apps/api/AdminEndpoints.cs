@@ -7,6 +7,20 @@ internal static class AdminEndpoints
 {
     public static void Map(RouteGroupBuilder admin)
     {
+        admin.MapGet("/users", async (Db db) =>
+        {
+            var users = await db.Query("SELECT Id,FullName,Email,IsActive FROM dbo.Users ORDER BY FullName,Id");
+            var assignments = (await db.Query("SELECT ur.UserId,r.Name FROM dbo.UserRoles ur JOIN dbo.Roles r ON r.Id=ur.RoleId"))
+                .ToLookup(row => row["userId"], row => row["name"]);
+            foreach (var user in users) user["roles"] = assignments[user["id"]].ToArray();
+            return users;
+        });
+        admin.MapPost("/users", async (Credentials input, Db db) =>
+        {
+            if (!ValidAccount(input) || !ValidPassword(input.Password)) return InvalidAccount();
+            return Results.Ok(new { id = await CreateUser(db, input, "Author") });
+        });
+        admin.MapPut("/users/{id:long}", UpdateUser);
         admin.MapPut("/users/{id:long}/roles", AssignRoles);
 
         admin.MapGet("/roles", async (Db db) =>
@@ -35,11 +49,58 @@ internal static class AdminEndpoints
         admin.MapDelete("/permissions/{id:long}", async (long id, Db db) =>
             Changed(await db.Exec("DELETE FROM dbo.Permissions WHERE Id=@id AND IsBuiltIn=0", ("id", id))));
 
+        admin.MapPost("/categories", async (CategoryInput input, Db db) =>
+        {
+            if (!ValidCategory(input)) return Invalid("Name and URL slug are required.");
+            return Results.Ok((await db.Query("INSERT dbo.Categories(Name,Slug,Description) OUTPUT inserted.Id VALUES(@name,@slug,@description)", CategoryValues(input)))[0]);
+        });
+        admin.MapPut("/categories/{id:long}", async (long id, CategoryInput input, Db db) =>
+            ValidCategory(input) ? Changed(await db.Exec("UPDATE dbo.Categories SET Name=@name,Slug=@slug,Description=@description WHERE Id=@id",
+                [.. CategoryValues(input), ("id", id)])) : Invalid("Name and URL slug are required."));
+        admin.MapDelete("/categories/{id:long}", async (long id, Db db) => Changed(await db.Exec("DELETE FROM dbo.Categories WHERE Id=@id", ("id", id))));
+        admin.MapPost("/tags", async (TagInput input, Db db) =>
+            ValidName(input.Name, 100) ? Results.Ok((await db.Query("INSERT dbo.Tags(Name) OUTPUT inserted.Id VALUES(@name)", ("name", input.Name!.Trim())))[0])
+                : Invalid("Enter a tag name."));
+        admin.MapPut("/tags/{id:long}", async (long id, TagInput input, Db db) =>
+            ValidName(input.Name, 100) ? Changed(await db.Exec("UPDATE dbo.Tags SET Name=@name WHERE Id=@id", ("name", input.Name!.Trim()), ("id", id)))
+                : Invalid("Enter a tag name."));
+        admin.MapDelete("/tags/{id:long}", async (long id, Db db) => Changed(await db.Exec("DELETE FROM dbo.Tags WHERE Id=@id", ("id", id))));
     }
 
     public static async Task<string[]> RolesFor(Db db, long id) =>
         (await db.Query("SELECT r.Name FROM dbo.Roles r JOIN dbo.UserRoles ur ON ur.RoleId=r.Id WHERE ur.UserId=@id ORDER BY r.Name", ("id", id)))
         .Select(row => (string)row["name"]!).ToArray();
+
+    static async Task<IResult> UpdateUser(long id, UserUpdate input, HttpContext c, Db db)
+    {
+        if (!ValidName(input.FullName,150) || !ValidEmail(input.Email)) return InvalidAccount();
+        if (!input.IsActive && id == CurrentId(c)) return Invalid("You cannot deactivate your own account.");
+        await using var conn = await db.Open();
+        await using var tx = (SqlTransaction)await conn.BeginTransactionAsync();
+        await LockUserManagement(db, conn, tx);
+        var administrator = await IsActiveAdmin(db, conn, tx, CurrentId(c));
+        if (input.Roles is not null && !administrator) return Results.Forbid();
+        var target = await db.QueryOn(conn, tx, "SELECT Email FROM dbo.Users WITH (UPDLOCK,HOLDLOCK) WHERE Id=@id", ("id", id));
+        if (target.Count == 0) return Results.NotFound();
+        if (!administrator)
+        {
+            var privilegedRoles = await db.QueryOn(conn, tx, """
+                SELECT r.Id FROM dbo.UserRoles ur JOIN dbo.Roles r ON r.Id=ur.RoleId
+                WHERE ur.UserId=@id AND r.Name<>'Author'
+                """, ("id", id));
+            if (privilegedRoles.Count != 0 || NormalizeEmail(input.Email!) != (string)target[0]["email"]!)
+                return Results.Forbid();
+        }
+        if (input.Roles is not null)
+        {
+            var problem = await ReplaceRoles(db, conn, tx, id, CurrentId(c), input.Roles);
+            if (problem is not null) return problem;
+        }
+        await db.ExecOn(conn, tx, "UPDATE dbo.Users SET FullName=@name,Email=@email,IsActive=@active WHERE Id=@id",
+            ("id", id), ("name", input.FullName!.Trim()), ("email", NormalizeEmail(input.Email!)), ("active", input.IsActive));
+        await tx.CommitAsync();
+        return Results.NoContent();
+    }
 
     static async Task<IResult> AssignRoles(long id, RoleInput input, HttpContext c, Db db)
     {

@@ -100,6 +100,7 @@ app.MapPost("/api/auth/login", async (Credentials input, HttpContext c, Db db) =
 });
 app.MapPost("/api/auth/logout", async (HttpContext c) => { await c.SignOutAsync("session"); return Results.NoContent(); });
 app.MapGet("/api/categories", (Db db) => db.Query("SELECT Id,Name,Slug,Description FROM dbo.Categories ORDER BY Name"));
+app.MapGet("/api/tags", (Db db) => db.Query("SELECT Id,Name FROM dbo.Tags ORDER BY Name"));
 app.MapGet("/api/contents", (string? q, long? categoryId, string? type, Db db) =>
 {
     var term = q?.Trim() ?? "";
@@ -116,6 +117,12 @@ app.MapGet("/api/contents", (string? q, long? categoryId, string? type, Db db) =
 app.MapGet("/api/contents/{slug}", async (string slug, Db db) =>
 {
     var rows = await db.Query("SELECT c.*,u.FullName AS AuthorName FROM dbo.PublicContents c JOIN dbo.Users u ON u.Id=c.AuthorId WHERE c.Slug=@slug", ("slug", slug));
+    return rows.Count == 0 ? Results.NotFound() : Results.Ok(await Detail(db, rows[0]));
+});
+
+app.MapGet("/api/contents/id/{id:long}", async (long id, Db db) =>
+{
+    var rows = await db.Query("SELECT c.*,u.FullName AS AuthorName FROM dbo.PublicContents c JOIN dbo.Users u ON u.Id=c.AuthorId WHERE c.Id=@id", ("id", id));
     return rows.Count == 0 ? Results.NotFound() : Results.Ok(await Detail(db, rows[0]));
 });
 
