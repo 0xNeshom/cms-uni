@@ -1,68 +1,69 @@
 erDiagram
-    Users ||--o{ Contents : authors
-    Users ||--o{ UserRoles : has
-    Roles ||--o{ UserRoles : assigned_to
-    Roles ||--o{ RolePermissions : grants
-    Permissions ||--o{ RolePermissions : granted_by
-    Contents ||--o{ ContentCategories : categorized_by
-    Categories ||--o{ ContentCategories : contains
-    Contents ||--o{ ContentTags : tagged_with
-    Tags ||--o{ ContentTags : labels
+    users ||--o{ contents : authors
+    users ||--o{ user_roles : has
+    roles ||--o{ user_roles : assigned_to
+    roles ||--o{ role_permissions : grants
+    permissions ||--o{ role_permissions : granted_by
+    contents ||--o{ content_categories : categorized_by
+    categories ||--o{ content_categories : contains
+    contents ||--o{ content_tags : tagged_with
+    tags ||--o{ content_tags : labels
 
-    Users {
-        bigint Id PK "IDENTITY"
-        nvarchar_150 FullName
-        nvarchar_255 Email UK "Case-insensitive unique"
-        nvarchar_255 PasswordHash
-        bit IsActive
-        datetime2 CreatedAt "UTC"
+    users {
+        bigint id PK "identity"
+        text full_name
+        text email UK "Case-insensitive unique"
+        text password_hash
+        boolean is_active
+        timestamptz created_at "UTC"
     }
-    Roles {
-        bigint Id PK "IDENTITY"
-        nvarchar_50 Name UK
-        nvarchar_255 Description "Nullable"
+    roles {
+        bigint id PK "identity"
+        text name UK
+        text description "Nullable"
     }
-    Permissions {
-        bigint Id PK "IDENTITY"
-        nvarchar_100 Name UK
-        nvarchar_255 Description "Nullable"
+    permissions {
+        bigint id PK "identity"
+        text name UK
+        text description "Nullable"
     }
-    UserRoles {
-        bigint UserId PK, FK
-        bigint RoleId PK, FK
+    user_roles {
+        bigint user_id PK, FK
+        bigint role_id PK, FK
     }
-    RolePermissions {
-        bigint RoleId PK, FK
-        bigint PermissionId PK, FK
+    role_permissions {
+        bigint role_id PK, FK
+        bigint permission_id PK, FK
     }
-    Contents {
-        bigint Id PK "IDENTITY"
-        nvarchar_255 Title
-        nvarchar_255 Slug UK
-        nvarchar_max Body
-        varchar_20 ContentType "article or page"
-        varchar_20 Status "draft, published or unpublished"
-        bigint AuthorId FK "Author deletion restricted"
-        datetime2 PublishedAt "Nullable unless published; UTC"
-        datetime2 CreatedAt "UTC"
-        datetime2 UpdatedAt "UTC; maintained by trigger"
+    contents {
+        bigint id PK "identity"
+        text title
+        text slug UK
+        text body
+        tsvector search_vector "generated title/body search"
+        text content_type "article or page"
+        text status "draft, published or unpublished"
+        bigint author_id FK "Author deletion restricted"
+        timestamptz published_at "Nullable unless published; UTC"
+        timestamptz created_at "UTC"
+        timestamptz updated_at "maintained by trigger"
     }
-    Categories {
-        bigint Id PK "IDENTITY"
-        nvarchar_100 Name UK
-        nvarchar_150 Slug UK
-        nvarchar_max Description "Nullable"
-        datetime2 CreatedAt "UTC"
+    categories {
+        bigint id PK "identity"
+        text name UK
+        text slug UK
+        text description "Nullable"
+        timestamptz created_at "UTC"
     }
-    ContentCategories {
-        bigint ContentId PK, FK
-        bigint CategoryId PK, FK
+    content_categories {
+        bigint content_id PK, FK
+        bigint category_id PK, FK
     }
-    Tags {
-        bigint Id PK "IDENTITY"
-        nvarchar_100 Name UK
+    tags {
+        bigint id PK "identity"
+        text name UK
     }
-    ContentTags {
-        bigint ContentId PK, FK
-        bigint TagId PK, FK
+    content_tags {
+        bigint content_id PK, FK
+        bigint tag_id PK, FK
     }

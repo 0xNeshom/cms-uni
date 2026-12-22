@@ -1,83 +1,38 @@
-# CMS database (SQL Server)
+# PostgreSQL CMS database
 
-The version-controlled T-SQL scripts are the schema source of truth. Future changes should be applied with ordered, version-controlled SQL migration scripts. A future ASP.NET Core Web API can connect using Microsoft.Data.SqlClient with Dapper or parameterized direct SQL; EF Core, if used, is for mapping and data access only. Use a dedicated, least-privilege application database user where practical. Do not use EF migrations, EnsureCreated, or other ORM schema generation.
+PostgreSQL 15+ is the active SQL-first database. Earlier SQL Server artifacts are preserved under `archive/sql-server`. The API uses parameterized Npgsql commands. Apply migrations with a deployment account, and configure application access separately. Future schema changes require new numbered SQL migrations.
 
 ## Setup
 
-Requires Microsoft SQL Server 2016 or later (the detail example uses `FOR JSON`), a compatible `sqlcmd` client, and an account with appropriate database and object creation rights. Use a fresh, dedicated database; do not run schema creation against an existing database with objects or data. Check first:
-
-```sql
-SELECT name FROM sys.databases WHERE name = N'cms_db';
-```
-
-If no row is returned, create it with `CREATE DATABASE [cms_db];` in a separate batch. If it already exists, inspect it and obtain the owner's approval before making any changes. Never drop or overwrite an existing database. Connect to the intended server and database, then run from the repository root:
+Start the repository's PostgreSQL service, set PGHOST, PGPORT, PGUSER and PGPASSWORD for your instance, then inspect the existing databases before creating one.
 
 ```sh
-sqlcmd -S "$SQL_SERVER" -d master -E -b -Q "SELECT name FROM sys.databases WHERE name = N'cms_db'"
-# Only if the preceding query returns no database:
-sqlcmd -S "$SQL_SERVER" -d master -E -b -Q "CREATE DATABASE [cms_db]"
-sqlcmd -S "$SQL_SERVER" -d cms_db -E -b -i database/schema.sql
-sqlcmd -S "$SQL_SERVER" -d cms_db -E -b -i database/seed.sql
-# Run the applicable example batches in database/queries.sql after choosing search mode.
+psql -d postgres -c "SELECT datname FROM pg_database WHERE datname='cms_db'"
+# Only if absent
+createdb cms_db
+psql -v ON_ERROR_STOP=1 -d cms_db -f database/migrations/001_initial_schema.sql
+psql -v ON_ERROR_STOP=1 -d cms_db -f database/migrations/002_seed_roles_permissions.sql
 ```
 
-`-E` uses integrated authentication where supported; configure the client for your server's authentication and TLS requirements. Do not put passwords in scripts or shell history. The queries file contains example values; bind typed parameters in application code. Core schema creation uses a transaction and refuses to replace existing CMS objects. Full-text setup runs after the core commit and may fail separately; inspect the database after failure and, after resolving the cause, run `migrations/003_add_content_search.sql` rather than rerunning the initial schema. Seed data contains roles and permissions, not user credentials.
+`schema.sql` and `seed.sql` are convenience copies of the initial migrations. Execute either route once. The initial schema expects an empty database. The reference seed is repeatable. Existing databases must be inspected and migrated without overwriting data. No administrator credentials are seeded. Use the API's admin setup command to create the initial administrator with runtime credentials.
 
-## Migrations
+## Model and constraints
 
-The ordered files in `migrations/` are the immutable baseline for a new database: apply 001, 002, and 003 in order, tracking applied versions in your deployment process. `schema.sql` combines 001 and 003; `seed.sql` matches 002. Use either the migrations or the simple setup route, never both. If Full-Text Search was unavailable when 003 was applied, use its idempotent setup again after installing the component and resolving prerequisites. When changing an already-applied schema, add a new numbered SQL migration and do not edit an applied migration. Record application and results externally; these scripts do not provide an automatic migration history or runner.
+The Mermaid ER diagram in `erd.mmd` shows ten tables. Users author contents, while roles and permissions use junction tables. Categories and tags use junction tables to classify contents. Identity keys are BIGINT, junction keys are composite, and junction foreign keys cascade. Deleting an author who owns content is restricted.
 
-## Design
+Email uniqueness is case-insensitive through an index on lower(email). Passwords are stored as application-generated hashes. Content types and status values use CHECK constraints. Titles must be nonblank. Published content requires a nonblank body and publication timestamp. A trigger updates updated_at. UTC instants use TIMESTAMPTZ. The public view and API public queries filter for published status. API authorization must enforce role and ownership rules on every request.
 
-| Table | Purpose |
-| --- | --- |
-| Users | User identity, password hash, active state |
-| Roles, Permissions | Role and permission definitions |
-| UserRoles, RolePermissions | User-role and role-permission assignments |
-| Contents | Articles and pages, author and publication state |
-| Categories, Tags | Reusable classifications |
-| ContentCategories, ContentTags | Content classification assignments |
-
-
-[erd.mmd](erd.mmd) is a Mermaid ER diagram of the ten tables. Users author many contents; UserRoles and RolePermissions model role and permission assignments. ContentCategories and ContentTags link content to categories and tags. Junction-table relationships cascade on deletion; an author referenced by content cannot be deleted. Entity keys are BIGINT identities and junction keys are composite. UTC timestamps use DATETIME2. A multi-row update trigger maintains content UpdatedAt.
-
-Content type and status are checked. Titles and slugs must be nonblank; publishing also requires a nonblank body and PublishedAt. Nonblank checks for names, titles and published bodies recognize Unicode White_Space characters; the backend should apply matching validation and handle any application-specific invisible characters. Case-insensitive email uniqueness is enforced in the database. PasswordHash must contain a password hash generated by the application; the database cannot tell a hash from plaintext. Only the Admin role is initially assigned publish permission. Application code must check authentication, ownership and permissions before mutations; seed assignments and constraints do not enforce per-user authorization. Public queries explicitly filter for published content; database access must be restricted so public users cannot query underlying private rows directly.
-
-The schema attempts to configure a full-text catalog and a title/body full-text index when the SQL Server Full-Text Search component is installed. The unique primary-key index on Contents supplies the full-text key; neutral language is used. Full-text indexing is asynchronous, so newly published content may not be immediately searchable. Neutral word breaking must not be assumed to provide Persian stemming, normalization, or advanced Persian linguistic processing. Validate behavior with representative Persian text.
-
-When the component is unavailable, use the documented Unicode `LIKE` fallback in `queries.sql`. It performs literal substring matching, not full-text search: it offers no stemming or relevance ranking and does not normalize Persian letter variants or diacritics. Matching depends on collation. Leading wildcards can scan and may need a different search design at scale. Both public search variants explicitly filter for published status.
-
-Clients modifying indexed tables must use the SQL Server SET options required for filtered indexes: ANSI_NULLS, ANSI_PADDING, ANSI_WARNINGS, ARITHABORT, CONCAT_NULL_YIELDS_NULL and QUOTED_IDENTIFIER ON, and NUMERIC_ROUNDABORT OFF. The schema explicitly sets them for creation.
-
-The primary and unique constraints provide indexes for identities, unique names and slugs, and junction keys. Additional indexes cover reverse junction lookups, author listings, and published listing order. The full-text index is separate from these relational indexes.
+GIN indexes the generated weighted search_vector for title and body using PostgreSQL's simple configuration. This supports token matching without Persian stemming or advanced linguistic processing. Persian character variants and normalization require separate validation. Public search always adds a published-status predicate. Additional indexes cover author listings, published listings and reverse junction lookups.
 
 ## Validation
 
-These commands and checks require a running SQL Server. Use a separate disposable database for negative or destructive tests, with a unique name that does not already exist. Apply the same schema and seed to it, then inspect:
-
-```sql
-SELECT @@VERSION AS ServerVersion;
-SELECT DATABASEPROPERTYEX(DB_NAME(), 'Status') AS DatabaseStatus,
-       FULLTEXTSERVICEPROPERTY('IsFullTextInstalled') AS FullTextInstalled;
-SELECT name FROM sys.fulltext_catalogs;
-SELECT OBJECT_NAME(object_id) AS TableName, is_enabled, change_tracking_state_desc
-FROM sys.fulltext_indexes;
-SELECT name, is_disabled FROM sys.triggers WHERE parent_id = OBJECT_ID(N'dbo.Contents');
-SELECT name FROM sys.tables WHERE schema_id = SCHEMA_ID(N'dbo') ORDER BY name;
-SELECT OBJECT_NAME(parent_object_id) AS TableName, name, type_desc FROM sys.objects
-WHERE parent_object_id IN (SELECT object_id FROM sys.tables WHERE schema_id = SCHEMA_ID(N'dbo'))
-  AND type IN ('PK','UQ','F','C','D') ORDER BY TableName, name;
-SELECT OBJECT_NAME(object_id) AS TableName, name, type_desc FROM sys.indexes
-WHERE object_id IN (SELECT object_id FROM sys.tables WHERE schema_id = SCHEMA_ID(N'dbo')) AND index_id > 0 ORDER BY TableName, name;
-```
-
-To run inspection from a shell, for example:
+Run negative tests on an isolated database with the same migrations. Fixtures roll back, although identity sequences may advance.
 
 ```sh
-sqlcmd -S "$SQL_SERVER" -d master -E -b -Q "SELECT @@VERSION; SELECT name FROM sys.databases WHERE name = N'cms_db';"
-sqlcmd -S "$SQL_SERVER" -d cms_db -E -b -Q "SELECT name FROM sys.tables WHERE schema_id = SCHEMA_ID(N'dbo'); SELECT name, is_disabled FROM sys.triggers WHERE parent_id = OBJECT_ID(N'dbo.Contents'); SELECT FULLTEXTSERVICEPROPERTY('IsFullTextInstalled') AS FullTextInstalled; SELECT * FROM sys.fulltext_indexes;"
+psql -d cms_test -v ON_ERROR_STOP=1 -f database/tests/validation.sql
+psql -d cms_db -c 'SELECT version()'
+psql -d cms_db -c "SELECT tablename FROM pg_tables WHERE schemaname='public'"
+psql -d cms_db -c "SELECT indexname FROM pg_indexes WHERE schemaname='public'"
 ```
 
-In that disposable database, verify duplicate emails differing only in case and duplicate junction assignments fail; missing or invalid foreign keys fail; deleting an author with content fails; blank titles, invalid types/statuses, and publication without a body or timestamp fail. Insert draft, unpublished and published fixtures and confirm public list, detail and search return only published rows, including a title/body search and an empty-result search. Verify Admin has `content.publish` and Author does not, all junction cascades work, and a multi-row content update changes UpdatedAt for every affected row. Check actual application authorization separately. Delete the disposable database only after confirming its identity and ownership.
-
-No SQL Server was available in the authoring environment, so these scripts and checks have not been executed there. The full specification was supplied in two parts. The model has no submission state, so the pending-publication query lists all drafts, including unfinished ones.
+The assertions cover table count, case-insensitive email uniqueness, foreign keys, blank titles, publication body/timestamp, author deletion restriction, public visibility, search, timestamp trigger and role grants. Seed replay was also validated. PostgreSQL execution passed in a temporary local instance during implementation. Full browser/API verification is reported at repository level.
