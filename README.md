@@ -1,33 +1,41 @@
 # Fieldnotes CMS
 
-A small university CMS with a public reading site, an author workspace, and administrator tools. Next.js and shadcn/ui provide the interface, ASP.NET Core 10 serves the API, and Npgsql connects it to PostgreSQL. Numbered SQL migrations define the schema.
+A university CMS with an administration and author dashboard at `/` and a
+public reading site at `/site`. Next.js provides the interface, ASP.NET Core 10
+serves the API, and the database uses Microsoft SQL Server with SQL-first
+migrations.
 
 ## Run locally
 
-Install Node.js 22 or later, npm, .NET 10, and Docker with Compose. From the repository root:
+Install Node.js 22 or later, npm, .NET 10, and Docker Compose. Copy
+`.env.example` to `.env`, set a strong SQL Server administrator password, and
+start the database from the repository root.
 
 ```sh
-cp .env.example .env
-# Set CMS_DB_PASSWORD in .env to a local password before starting.
-docker compose up -d --wait postgres
-
-# Run once against a fresh database, then record the applied migration versions.
+docker compose up -d --wait sqlserver
+docker compose exec -T sqlserver sh -c '
+  export SQLCMDPASSWORD="$MSSQL_SA_PASSWORD"
+  exec /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -b -Q "CREATE DATABASE cms_db"
+'
 for migration in database/migrations/*.sql; do
-  docker compose exec -T postgres psql -X -v ON_ERROR_STOP=1 -U cms -d cms_db < "$migration" || break
+  docker compose exec -T sqlserver sh -c '
+    export SQLCMDPASSWORD="$MSSQL_SA_PASSWORD"
+    exec /opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -b -d cms_db
+  ' < "$migration" || exit 1
 done
 ```
 
-In the API terminal, set the connection string for the database you just started. Omit the example placeholder when supplying your actual password.
+Create a dedicated login and database user for the API, with read and write
+rights on the CMS tables. In the API terminal set `ConnectionStrings__Cms`
+using that login. The connection below uses trust of the local SQL Server
+development certificate. Configure a validated server certificate for
+deployment.
 
 ```sh
-export ConnectionStrings__Cms='Host=127.0.0.1;Port=5432;Database=cms_db;Username=cms;Password=YOUR_LOCAL_PASSWORD'
+export ConnectionStrings__Cms='Server=127.0.0.1,1433;Database=cms_db;User ID=cms_app;Password=YOUR_APP_PASSWORD;Encrypt=True;TrustServerCertificate=True'
 export ASPNETCORE_ENVIRONMENT=Development
 export CMS_ADMIN_EMAIL='admin@example.test'
-# Read the administrator password from the terminal without echoing it.
-printf 'Administrator password: '
-stty -echo
-IFS= read -r CMS_ADMIN_PASSWORD
-stty echo
+read -rsp 'Administrator password: ' CMS_ADMIN_PASSWORD
 printf '\n'
 export CMS_ADMIN_PASSWORD
 dotnet run --project apps/api -- create-admin
@@ -35,7 +43,7 @@ unset CMS_ADMIN_PASSWORD
 dotnet run --project apps/api
 ```
 
-Run the web app in another terminal:
+Run the frontend in another terminal.
 
 ```sh
 cd apps/web
@@ -43,17 +51,20 @@ npm ci
 npm run dev
 ```
 
-Open [localhost:3000](http://localhost:3000). Next.js forwards same-origin API requests to the local API on port 5080. Set `API_URL` before starting or building the web app if the API address changes. Use HTTPS when running outside local development.
+Open the dashboard at [localhost:3000](http://localhost:3000). Next.js proxies
+same-origin API requests to port 5080. Set `API_URL` at build and runtime when
+using a different API address. Use HTTPS for deployed environments.
 
-## Demo and checks
-
-Register an author, create a draft, then sign in as the administrator to publish it. Search for it as a visitor. Unpublish it and verify that search and direct links no longer show it. Admin tools also manage categories and assign existing roles.
+## Checks
 
 ```sh
 dotnet build apps/api
 (cd apps/web && npm run lint && npm run typecheck && npm run build)
 ```
 
-Run [database assertions](database/tests/validation.sql) on a disposable database. The [HTTP smoke test](scripts/smoke.py) exercises the same-origin proxy, CSRF, role and ownership boundaries, publication, search, and logout. It creates test accounts and content, so run it against a disposable database with an administrator already provisioned. Supply `CMS_TEST_ADMIN_EMAIL` and `CMS_TEST_ADMIN_PASSWORD` in the environment, then run `python3 scripts/smoke.py`. Set `CMS_TEST_URL` to override the default web URL.
-
-The [database guide](database/README.md) covers schema, migrations, and Persian search limitations. Historical SQL Server scripts are in [the archive](database/archive/sql-server/README.md).
+Run [database assertions](database/tests/validation.sql) on a disposable SQL
+Server database. To run the [HTTP smoke test](scripts/smoke.py), provision an
+administrator, set `CMS_TEST_ADMIN_EMAIL` and `CMS_TEST_ADMIN_PASSWORD`, and
+run `python3 scripts/smoke.py` against a disposable database. Set `CMS_TEST_URL`
+to override the default web URL. See the [database guide](database/README.md)
+for schema, permissions, and search behavior.
