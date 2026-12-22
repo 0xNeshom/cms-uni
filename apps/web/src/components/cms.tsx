@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { flushSync } from 'react-dom';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { ArrowUpRight, BookOpen, Plus, LayoutDashboard, Files, FolderTree, Users, Search, Globe, Layers, Tag as TagIcon, Shield } from 'lucide-react';
+import { Menu, X, ArrowUpRight, BookOpen, Plus, LayoutDashboard, Files, FolderTree, Users, Search, Globe, Layers, Tag as TagIcon, Shield } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { ContentEditor } from '@/components/content-editor';
 import { AdminPanel } from '@/components/admin-panel';
@@ -143,9 +143,16 @@ export default function Cms({publicSite=false, initialSlug, sessionHint=false}:{
  function signOut(){
   return act(async()=>{await api('/auth/logout','POST');setUser(null);setItems([]);navigate('login');});
  }
+ const menu=useRef<HTMLDialogElement>(null);
+ useEffect(()=>{
+  const desktop=window.matchMedia('(min-width: 851px)');
+  function closeOnDesktop(){if(desktop.matches)menu.current?.close();}
+  desktop.addEventListener('change',closeOnDesktop);
+  return ()=>desktop.removeEventListener('change',closeOnDesktop);
+ },[]);
  const brand=<Link href="/" className="cms-brand"><span><Layers size={20}/></span><strong>Fieldnotes <small>CMS Dashboard</small></strong></Link>;
  const navigation=<>
-  {user&&<nav aria-label="Dashboard">
+  {user&&<nav aria-label="Dashboard" onClick={event=>{if((event.target as HTMLElement).closest("button"))menu.current?.close();}}>
    <button aria-current={['workspace','editor'].includes(mode)?'page':undefined} onClick={()=>mode==='editor'?moveWorkspace('workspace'):navigate('workspace')}><Files size={18}/> Content</button>
    {has('category.manage')&&<button aria-current={mode==='categories'?'page':undefined} onClick={()=>navigate('categories')}><FolderTree size={18}/> Categories</button>}
    {has('tag.manage')&&<button aria-current={mode==='tags'?'page':undefined} onClick={()=>navigate('tags')}><TagIcon size={18}/> Tags</button>}
@@ -157,6 +164,23 @@ export default function Cms({publicSite=false, initialSlug, sessionHint=false}:{
  return <div className={publicSite?'':'cms-dashboard'}>
  {!publicSite&&<>
   <aside className="cms-sidebar">{brand}{navigation}</aside>
+  <div className="mobile-header">
+   {brand}
+   {user ? <button className="mobile-toggle" aria-label="Open menu" aria-haspopup="dialog" onClick={()=>menu.current?.showModal()}><Menu size={23}/></button>
+    : <Link className="mobile-public" href="/site">Public site <ArrowUpRight size={16}/></Link>}
+  </div>
+  <dialog ref={menu} className="mobile-menu" aria-label="Navigation" onClick={event=>{
+   if(event.target===event.currentTarget)menu.current?.close();
+  }}>
+   <div className="mobile-menu-inner">
+    <div className="mobile-header">{brand}<button className="mobile-toggle" aria-label="Close menu" onClick={()=>menu.current?.close()}><X size={22}/></button></div>
+    {navigation}
+    {user&&<div className="mobile-user">
+     <span className="cms-account"><span className="cms-avatar">{user.fullName[0]}</span>{user.fullName}</span>
+     <Button variant="outline" disabled={busy} onClick={()=>{menu.current?.close();void signOut();}}>Sign out</Button>
+    </div>}
+   </div>
+  </dialog>
  </>}
  <div className="cms-body"><header><nav className="shell">
  {publicSite?<Link href="/site" className="brand">fieldnotes<span>.</span></Link>:<span className="cms-location"><LayoutDashboard size={17}/> Management</span>}

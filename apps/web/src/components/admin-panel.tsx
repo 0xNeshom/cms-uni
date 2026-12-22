@@ -8,6 +8,7 @@ type Section = 'tags' | 'users' | 'roles' | 'categories';
 
 export function AdminPanel({section, account}: {section:Section;account:User}) {
   const [categories,setCategories] = useState<Category[]>([]);
+  const [creating,setCreating] = useState(false);
   const [tags,setTags] = useState<Tag[]>([]);
   const [users,setUsers] = useState<User[]>([]);
   const [roles,setRoles] = useState<Role[]>([]);
@@ -73,7 +74,7 @@ export function AdminPanel({section, account}: {section:Section;account:User}) {
         await api(edit?`/admin/${section}/${edit.id}`:`/admin/${section}`,edit?'PUT':'POST',payload);
       }
       form.reset();
-
+      setCreating(false);
     },'Saved.');
   }
 
@@ -86,7 +87,10 @@ export function AdminPanel({section, account}: {section:Section;account:User}) {
   return <div className="form">
     {error&&<div className="error" role="alert">{error}</div>}
     {notice&&<div className="notice" role="status">{notice}</div>}
-    <form id="record-form" className="form editor" key={edit?.id??'new'} onSubmit={save}>
+    {!edit&&<button className="create-toggle button button-primary" type="button" aria-expanded={creating} aria-controls="record-form" onClick={()=>setCreating(!creating)}>
+      {creating?'Close form':`+ Create ${recordName}`}
+    </button>}
+    <form id="record-form" className="form editor" data-expanded={creating||!!edit} key={edit?.id??'new'} onSubmit={save}>
       <h2>{edit?'Edit':'Create'} {recordName}</h2>
       {section==='users'?<>
         <label>Full name<input name="fullName" maxLength={150} defaultValue={user?.fullName} required/></label>
@@ -122,7 +126,7 @@ export function AdminPanel({section, account}: {section:Section;account:User}) {
             {member&&<><td data-label="Email">{member.email}</td><td data-label="Roles">{member.roles.join(', ')}</td><td data-label="Status">{member.isActive?'Active':'Inactive'}</td></>}
             {itemRole&&<td data-label="Permissions">{itemRole.permissions.join(', ')||'None'}</td>}
             <td><div className="actions">
-              {itemRole?.name!=='Admin'&&<Button variant="outline" disabled={busy} onClick={()=>{setEdit(row);setError('');
+              {itemRole?.name!=='Admin'&&<Button variant="outline" disabled={busy} onClick={()=>{setCreating(false);setEdit(row);setError('');
                 requestAnimationFrame(()=>document.querySelector<HTMLElement>('.workspace .editor input')?.focus());}}>Edit</Button>}
               {(section==='tags'||section==='categories'||(itemRole&&itemRole.name!=='Admin'&&itemRole.name!=='Author'))&&
                 <Button variant="ghost" disabled={busy} onClick={()=>{
@@ -163,7 +167,7 @@ export function AdminPanel({section, account}: {section:Section;account:User}) {
             }}>Delete</Button>
           </div>}</td></tr>)}
       </tbody></table></div>
-
+      
     </section>}
   </div>;
 }

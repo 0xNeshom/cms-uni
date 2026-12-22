@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import localFont from 'next/font/local';
 import './globals.css';
 import './cms-motion.css';
+import './mobile.css';
 
 const inter = localFont({
   src: './fonts/InterVariable.woff2',
