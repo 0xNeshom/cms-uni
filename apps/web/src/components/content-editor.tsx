@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from 'react';
 import { ArrowLeft, ArrowUpRight, Eye, FileText, Globe, PanelTop, Send } from 'lucide-react';
+import { Bar } from '@/components/loading';
 import { Button } from '@/components/ui/button';
 import type { Category, Content, Tag } from '@/lib/api';
 
@@ -11,11 +12,12 @@ type Props = {
   tags: Tag[];
   canPublish: boolean;
   busy: boolean;
+  placeholder?: boolean;
   onBack: () => void;
   onSave: (event: FormEvent<HTMLFormElement>) => void;
 };
 
-export function ContentEditor({content, categories, tags, canPublish, busy, onBack, onSave}: Props) {
+export function ContentEditor({content, categories, tags, canPublish, busy, onBack, onSave, placeholder=false}: Props) {
   const [publishing, setPublishing] = useState(false);
   const [section, setSection] = useState<'writing' | 'organization'>('writing');
   const [title, setTitle] = useState(content?.title ?? '');
@@ -37,7 +39,7 @@ export function ContentEditor({content, categories, tags, canPublish, busy, onBa
         <div className="editor-heading">
           <button type="button" className="editor-back cms-motion-action" aria-label="Back to content" onClick={onBack}><ArrowLeft size={18}/></button>
           <div>
-            <h1 id={'workspace-heading'} tabIndex={-1}>{content ? 'Edit content' : 'New content'}</h1>
+            <h1 id={placeholder?undefined:'workspace-heading'} tabIndex={-1}>{content ? 'Edit content' : 'New content'}</h1>
             {updated && <time dateTime={content?.updatedAt}>Updated {updated.toLocaleDateString(undefined, {dateStyle:'medium'})}</time>}
           </div>
         </div>
@@ -52,18 +54,18 @@ export function ContentEditor({content, categories, tags, canPublish, busy, onBa
       <div className="editor-layout">
         <div className="editor-context">
           <section className="cms-card editor-preview" aria-labelledby="editor-preview-heading">
-            <h2 id={'editor-preview-heading'}><Eye size={16}/> Live preview</h2>
+            <h2 id={placeholder?undefined:'editor-preview-heading'}><Eye size={16}/> Live preview</h2>
             <div className="editor-preview-sheet">
               <div className="editor-preview-mark"><TypeIcon size={21}/></div>
               <span className="editor-preview-type">{type}</span>
-              <h3 dir="auto">{title.trim() || 'Untitled content'}</h3>
-              <p dir="auto">{excerpt ? excerpt.slice(0, 360) + (excerpt.length > 360 ? '…' : '') : 'Your content will appear here as you write.'}</p>
+              <h3 dir="auto">{placeholder?<Bar width="85%"/>:title.trim() || 'Untitled content'}</h3>
+              <p dir="auto">{placeholder?<><Bar/><Bar/><Bar width="62%"/></>:excerpt ? excerpt.slice(0, 360) + (excerpt.length > 360 ? '…' : '') : 'Your content will appear here as you write.'}</p>
             </div>
           </section>
           <section className="cms-card editor-visibility" aria-labelledby="editor-visibility-heading">
             <div className="editor-visibility-icon"><Globe size={18}/></div>
             <div>
-              <h2 id={'editor-visibility-heading'}>Visibility</h2>
+              <h2 id={placeholder?undefined:'editor-visibility-heading'}>Visibility</h2>
               <p>{published ? 'Visible on the public website.' : 'Visible in the workspace only.'}</p>
               {published && <a href={`/site?slug=${encodeURIComponent(content!.slug)}`} target="_blank" rel="noreferrer">View published content <ArrowUpRight size={14}/></a>}
             </div>
@@ -72,7 +74,7 @@ export function ContentEditor({content, categories, tags, canPublish, busy, onBa
 
         <section className="cms-card editor-details" aria-labelledby="editor-details-heading">
           <div className="editor-details-header">
-            <h2 id={'editor-details-heading'}>Content details</h2>
+            <h2 id={placeholder?undefined:'editor-details-heading'}>Content details</h2>
             <span className={`badge ${status}`}>{status}</span>
           </div>
           <label>Title<input name="title" value={title} onChange={event=>setTitle(event.target.value)} placeholder="Enter a title" required maxLength={255}/></label>

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, type FormEvent } from 'react';
+import { Bar, LoadingRegion, RecordSkeleton } from '@/components/loading';
 import { Button } from '@/components/ui/button';
 import { api, type Category, type Permission, type Role, type Tag, type User } from '@/lib/api';
 
@@ -108,14 +109,17 @@ export function AdminPanel({section, account}: {section:Section;account:User}) {
         </>}
         {section==='roles'&&<>
           <label>Description<input name="description" maxLength={255} defaultValue={role?.description??''}/></label>
-          <fieldset><legend>Permissions</legend><div className="checks">{permissions.map(permission=><label key={permission.id}><input type="checkbox" name="permissions" value={permission.name} defaultChecked={role?.permissions.includes(permission.name)}/>{permission.name}</label>)}</div></fieldset>
+          <fieldset><legend>Permissions</legend><LoadingRegion pending={loading} placeholder={
+            <div className="checks">{Array.from({length:11},(_,i)=><label key={i}><Bar width={i%2?'7rem':'8rem'}/></label>)}</div>
+          }><div className="checks">{permissions.map(permission=><label key={permission.id}><input type="checkbox" name="permissions" value={permission.name} defaultChecked={role?.permissions.includes(permission.name)}/>{permission.name}</label>)}</div></LoadingRegion></fieldset>
         </>}
       </>}
       <div className="actions"><Button disabled={busy||loading}>{edit?'Save changes':'Create'}</Button>{edit&&<Button type="button" variant="outline" onClick={()=>setEdit(null)}>Cancel</Button>}</div>
     </form>
 
 
-    {loading?<p role="status">Loading…</p>:rows.length===0?<p className="muted">No records yet.</p>:
+    <LoadingRegion pending={loading} placeholder={<RecordSkeleton section={section} actions={section==='users'?1:2}/>}>
+    {rows.length===0?<p className="muted">No records yet.</p>:
       <div className="table-wrap"><table><thead><tr><th>Name</th>{section==='users'&&<><th>Email</th><th>Roles</th><th>Status</th></>}{section==='roles'&&<th>Permissions</th>}<th>Actions</th></tr></thead><tbody>
         {rows.map(row=>{
           const member = 'email' in row ? row : null;
@@ -136,7 +140,7 @@ export function AdminPanel({section, account}: {section:Section;account:User}) {
           </tr>;
         })}
       </tbody></table></div>}
-    
+    </LoadingRegion>
     {section==='roles'&&<section className="form">
       <h2>Permission catalog</h2>
       <form className="filters" key={permissionEdit?.id??'new'} onSubmit={event=>{
@@ -154,6 +158,7 @@ export function AdminPanel({section, account}: {section:Section;account:User}) {
         <Button disabled={busy||loading}>{permissionEdit?'Save permission':'Add permission'}</Button>
         {permissionEdit&&<Button type="button" variant="outline" onClick={()=>setPermissionEdit(null)}>Cancel</Button>}
       </form>
+      <LoadingRegion pending={loading} placeholder={<RecordSkeleton section="permissions" actions={1}/>}>
       <div className="table-wrap"><table><thead><tr><th>Permission</th><th>Description</th><th>Actions</th></tr></thead><tbody>
         {permissions.map(permission=><tr key={permission.id}><td>{permission.name}</td><td>{permission.description}</td>
           <td>{permission.isBuiltIn?'Built-in':<div className="actions">
@@ -167,7 +172,7 @@ export function AdminPanel({section, account}: {section:Section;account:User}) {
             }}>Delete</Button>
           </div>}</td></tr>)}
       </tbody></table></div>
-      
+      </LoadingRegion>
     </section>}
   </div>;
 }

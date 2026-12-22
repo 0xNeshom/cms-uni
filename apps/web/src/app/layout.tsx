@@ -3,6 +3,7 @@ import localFont from 'next/font/local';
 import './globals.css';
 import './cms-motion.css';
 import './mobile.css';
+import './loading.css';
 
 const inter = localFont({
   src: './fonts/InterVariable.woff2',
