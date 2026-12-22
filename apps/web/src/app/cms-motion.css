@@ -1,0 +1,121 @@
+.editor-segments {
+  position: relative;
+  isolation: isolate;
+}
+
+.editor-segments::before {
+  content: '';
+  position: absolute;
+  inset-block: 3px;
+  inset-inline-start: 3px;
+  width: calc(50% - 4.5px);
+  border: 1px solid #dce5f1;
+  border-radius: 6px;
+  background: white;
+  z-index: -1;
+}
+
+.editor-segments[data-section='organization']::before {
+  transform: translateX(calc(100% + 3px));
+}
+
+.editor-segments button[aria-pressed=true] {
+  background: transparent;
+  border-color: transparent;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .cms-dashboard {
+    --motion-press: 90ms;
+    --motion-enter: 250ms;
+    --motion-ease-out: cubic-bezier(.2, .7, .25, 1);
+    --motion-ease-move: cubic-bezier(.25, .65, .25, 1);
+  }
+
+  /* Give the action a small wind-up without delaying its click or submit. */
+  .cms-motion-action {
+    transition: transform var(--motion-press) ease-out, background-color var(--motion-press) ease-out;
+  }
+
+  .cms-motion-action svg {
+    transition: transform var(--motion-press) ease-out;
+  }
+
+  .cms-motion-action:active:not(:disabled) {
+    transform: translateY(1px) scale(.97);
+  }
+
+  .cms-motion-action:active:not(:disabled) svg {
+    transform: translateX(-2px);
+  }
+
+  .cms-motion-action[value="publish"]:active:not(:disabled) svg {
+    transform: translate(-2px, 2px) rotate(-8deg);
+  }
+
+  .content-editor[data-publishing=true] .cms-motion-action[value="publish"] svg {
+    animation: cms-send 300ms var(--motion-ease-out);
+  }
+
+  .cms-dashboard .notice {
+    animation: cms-surface-in 180ms var(--motion-ease-out);
+  }
+
+  /* The second surface starts before the first has settled. */
+  .editor-details,.editor-preview,.editor-visibility {
+    animation: cms-surface-in var(--motion-enter) var(--motion-ease-out) both;
+  }
+
+  .editor-preview { animation-delay: 32ms; }
+  .editor-visibility { animation-delay: 64ms; }
+
+  .cms-stats button {
+    animation: cms-surface-in 200ms var(--motion-ease-out) both;
+  }
+
+  .cms-stats button:nth-child(2) { animation-delay: 22ms; }
+  .cms-stats button:nth-child(3) { animation-delay: 44ms; }
+  .cms-stats button:nth-child(4) { animation-delay: 66ms; }
+
+  .editor-segments::before {
+    transition: transform 210ms var(--motion-ease-move);
+  }
+
+  .editor-writing:not([hidden]),.editor-metadata:not([hidden]) {
+    animation: cms-fields-in 155ms var(--motion-ease-out) both;
+  }
+
+  /* Share the toolbar between the list and the editor on supporting browsers. */
+  @supports (view-transition-name: workspace-toolbar) and selector(:active-view-transition) {
+    :root:active-view-transition { view-transition-name: none; }
+    :root:active-view-transition .workspace-toolbar,
+    :root:active-view-transition .editor-toolbar { view-transition-name: workspace-toolbar; }
+
+    ::view-transition { pointer-events: none; }
+    ::view-transition-group(workspace-toolbar) {
+      animation-duration: 230ms;
+      animation-timing-function: cubic-bezier(.25, .65, .25, 1);
+    }
+    ::view-transition-old(workspace-toolbar),::view-transition-new(workspace-toolbar) {
+      animation-duration: 145ms;
+    }
+  }
+}
+
+@keyframes cms-surface-in {
+  from { opacity: 0; transform: translateY(7px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes cms-fields-in {
+  from { opacity: .35; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+
+@keyframes cms-send {
+  0% { transform: translate(-2px, 2px) rotate(-8deg); }
+  45% { opacity: 0; transform: translate(7px, -7px); }
+  46% { opacity: 0; transform: translate(-4px, 4px); }
+  100% { opacity: 1; transform: none; }
+}

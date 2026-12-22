@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import { flushSync } from 'react-dom';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ArrowUpRight, BookOpen, Plus, LayoutDashboard, Files, FolderTree, Users, Search, Globe, Layers, Tag as TagIcon, Shield } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -96,10 +97,22 @@ export default function Cms({publicSite=false, initialSlug, sessionHint=false}:{
   }
  }
  async function moveWorkspace(view:'workspace'|'editor', content:Content|null=null, message='', pending=false){
+  const update=()=>{
+   flushSync(()=>{
     setEditing(content);
     navigate(view);
     setEditorPending(pending);
     if(message)setNotice(message);
+   });
+   document.getElementById('workspace-heading')?.focus({preventScroll:true});
+  };
+  if(!document.startViewTransition||window.matchMedia('(prefers-reduced-motion: reduce)').matches){
+   update();
+   return;
+  }
+  const transition=document.startViewTransition(update);
+  void transition.ready.catch(()=>{});
+  await transition.updateCallbackDone;
  }
  async function act(work:()=>Promise<void>){setBusy(true);setError('');setNotice('');try{await work();}catch(e){setError((e as Error).message);}finally{setBusy(false);}}
  async function auth(e:FormEvent<HTMLFormElement>){e.preventDefault();const data=Object.fromEntries(new FormData(e.currentTarget));await act(async()=>{setUser(await api<User>(`/auth/${mode}`, 'POST',data));navigate('workspace');});}
@@ -154,7 +167,7 @@ export default function Cms({publicSite=false, initialSlug, sessionHint=false}:{
  {sessionReady&&['login','register'].includes(mode)&&<section className="panel">
  <h1>{mode==='login'?'Sign in to the CMS':'Create an author account'}</h1><form className="form" onSubmit={auth}>{mode==='register'&&<label>Full name<input name="fullName" autoComplete="name" required maxLength={150}/></label>}<label>Email<input name="email" type="email" autoComplete="email" required maxLength={255}/></label><label>Password<input aria-describedby={mode==='register'?'password-help':undefined} name="password" type="password" autoComplete={mode==='register'?'new-password':'current-password'} required minLength={10} maxLength={128}/></label>{mode==='register'&&<span id="password-help" className="muted">Use at least 10 characters.</span>}<Button disabled={busy}>{busy?'Please wait…':mode==='login'?'Sign in':'Create account'}</Button></form><p className="muted">{mode==='login'?'Need an author account?':'Already have an account?'} <button className="button button-ghost" onClick={()=>navigate(mode==='login'?'register':'login')}>{mode==='login'?'Create account':'Sign in'}</button></p></section>}
  {mode==='article'&&<article className="article"><button className="back" onClick={()=>{history.replaceState(null,'','/site');navigate('public');}}>← Back to the journal</button>{articlePending&&<p role="status">Loading…</p>}{detail&&<><div className="eyebrow" style={{marginTop:30}}>{detail.contentType}</div><h1>{detail.title}</h1><p className="meta">{detail.authorName} {detail.publishedAt&&`· ${new Date(detail.publishedAt).toLocaleDateString()}`}</p><div className="article-body" dir="auto">{detail.body}</div></>}</article>}
- {(user||!sessionReady)&&['workspace','editor','categories','users','tags','roles'].includes(mode)&&<section className="workspace">{mode!=='editor'&&<div className={`toolbar ${mode==='workspace'?'workspace-toolbar':''}`}><div><h1 id="workspace-heading" tabIndex={-1} className="section-title">{{workspace:'Content',editor:editing?'Edit content':'New content',categories:'Categories',users:'Users',tags:'Tags',roles:'Roles & permissions'}[mode]}</h1></div>{mode==='workspace'&&(!sessionReady||has('content.create'))&&<Button disabled={loading||!sessionReady} onClick={()=>moveWorkspace('editor')}><Plus size={16}/>New content</Button>}</div>}
+ {(user||!sessionReady)&&['workspace','editor','categories','users','tags','roles'].includes(mode)&&<section className="workspace">{mode!=='editor'&&<div className={`toolbar ${mode==='workspace'?'workspace-toolbar':''}`}><div><h1 id="workspace-heading" tabIndex={-1} className="section-title">{{workspace:'Content',editor:editing?'Edit content':'New content',categories:'Categories',users:'Users',tags:'Tags',roles:'Roles & permissions'}[mode]}</h1></div>{mode==='workspace'&&(!sessionReady||has('content.create'))&&<Button className="cms-motion-action" disabled={loading||!sessionReady} onClick={()=>moveWorkspace('editor')}><Plus size={16}/>New content</Button>}</div>}
  {mode==='workspace'&&<><div className="cms-stats">{[['All content',''],['Drafts','draft'],['Published','published'],['Unpublished','unpublished']].map(([label,status])=><button key={label} aria-pressed={statusFilter===status} onClick={()=>setStatusFilter(status)}><span>{label}</span><strong>{loading?'…':status?items.filter(c=>c.status===status).length:items.length}</strong></button>)}</div><label className="cms-search"><span><Search size={16}/><span className="sr-only">Search by title</span></span><input type="search" placeholder="Search by title" value={contentQuery} onChange={e=>setContentQuery(e.target.value)}/></label></>}
  {mode==='workspace'&&(loading?<p role="status">Loading…</p>:filteredItems.length?<div className="table-wrap content-list"><table><thead><tr><th>Title</th><th>Author</th><th>Status</th><th>Actions</th></tr></thead><tbody>{filteredItems.map(c=><tr key={c.id}><td><span dir="auto">{c.title}</span><div className="muted">{c.contentType}</div></td><td data-label="Author">{c.authorName}</td><td><span className={`badge ${c.status}`}>{c.status}</span></td><td><div className="actions">{canEdit(c)&&<Button variant="outline" disabled={busy} onClick={()=>void editContent(c)}>Edit</Button>}{canPublish(c)&&<Button variant="outline" onClick={()=>act(async()=>{await api(`/workspace/contents/${c.id}/${c.status==='published'?'unpublish':'publish'}`,'POST');await load();})}>{c.status==='published'?'Unpublish':'Publish'}</Button>}{canDelete(c)&&<Button variant="ghost" onClick={()=>{if(confirm(`Delete “${c.title}”? This cannot be undone.`))void act(async()=>{await api(`/workspace/contents/${c.id}`,'DELETE');await load();});}}>Delete</Button>}</div></td></tr>)}</tbody></table></div>:<div className="empty"><h2>No content found</h2><p className="muted">{loading?<p role="status">Loading stories…</p>:items.length?"Change the search or status filter.":"Create an article or page to get started."}</p></div>)}
  {mode==='editor'&&(editorPending?<p role="status">Loading…</p>:<ContentEditor key={editing?.id??'new'} content={editing} categories={categories} tags={tags}

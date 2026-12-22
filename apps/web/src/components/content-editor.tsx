@@ -35,17 +35,17 @@ export function ContentEditor({content, categories, tags, canPublish, busy, onBa
     }}>
       <div className="editor-toolbar cms-card">
         <div className="editor-heading">
-          <button type="button" className="editor-back" aria-label="Back to content" onClick={onBack}><ArrowLeft size={18}/></button>
+          <button type="button" className="editor-back cms-motion-action" aria-label="Back to content" onClick={onBack}><ArrowLeft size={18}/></button>
           <div>
             <h1 id={'workspace-heading'} tabIndex={-1}>{content ? 'Edit content' : 'New content'}</h1>
             {updated && <time dateTime={content?.updatedAt}>Updated {updated.toLocaleDateString(undefined, {dateStyle:'medium'})}</time>}
           </div>
         </div>
         <div className="editor-actions">
-          <Button name="intent" value="save" variant={canPublish && !published ? 'outline' : undefined} disabled={busy}>
+          <Button className="cms-motion-action" name="intent" value="save" variant={canPublish && !published ? 'outline' : undefined} disabled={busy}>
             {busy && !publishing ? 'Saving…' : content ? 'Save changes' : 'Save draft'}
           </Button>
-          {canPublish && !published && <Button name="intent" value="publish" disabled={busy || !title.trim() || !excerpt}><Send size={15}/> {busy && publishing ? 'Publishing…' : 'Publish'}</Button>}
+          {canPublish && !published && <Button className="cms-motion-action" name="intent" value="publish" disabled={busy || !title.trim() || !excerpt}><Send size={15}/> {busy && publishing ? 'Publishing…' : 'Publish'}</Button>}
         </div>
       </div>
 
