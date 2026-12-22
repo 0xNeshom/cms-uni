@@ -1,0 +1,63 @@
+.load-region { position: relative; min-width: 0; }
+.load-mask, .load-ready { display: flow-root; min-width: 0; }
+.load-mask { pointer-events: none; user-select: none; }
+.load-mask.leaving {
+  position: absolute;
+  inset: 0;
+  overflow: clip;
+  animation: mask-out 190ms ease-out forwards;
+}
+.load-ready.entering { animation: data-in 235ms ease-out both; }
+@keyframes mask-out { to { opacity: 0; } }
+@keyframes data-in { from { opacity: 0; } to { opacity: 1; } }
+
+.skeleton-bar, .cms-body .skeleton-block, .load-mask .button,
+.load-mask :is(input,textarea,select,.editor-preview-mark,.editor-visibility-icon) {
+  position: relative;
+  overflow: hidden;
+  color: transparent;
+  background: #e6ecf4;
+  border-color: transparent;
+  box-shadow: none;
+}
+.skeleton-bar {
+  display: inline-block;
+  max-width: 100%;
+  height: .79em;
+  border-radius: .32em;
+  vertical-align: middle;
+}
+.load-mask :is(input,textarea)::placeholder { color: transparent; }
+.load-mask svg { opacity: 0; }
+.load-mask .editor-segments::before { display: none; }
+.load-mask .editor-segments button { color: transparent; }
+.load-mask .editor-actions .button { opacity: 1; }
+.load-mask .editor-preview-sheet { background: #f7f9fc; }
+.load-mask .editor-preview-sheet h3 { line-height: 1.15; }
+.load-mask .editor-preview-sheet p { white-space: normal; }
+
+.cms-stats [aria-pressed=true] .skeleton-bar { background: #b7d2fa; }
+
+@media (min-width: 761px) {
+  .cms-dashboard .table-wrap table { table-layout: fixed; }
+  .cms-dashboard .table-wrap th:last-child { width: 28%; }
+  .cms-dashboard .content-list th:last-child { width: clamp(270px, 34%, 345px); }
+  .cms-dashboard .content-list th:nth-child(3) { width: 132px; }
+  .cms-dashboard .content-list th:nth-child(2) { width: 18%; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .skeleton-bar::after, .skeleton-block::after, .load-mask .button::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(105deg, transparent 20%, rgb(255 255 255 / 62%) 50%, transparent 80%);
+    transform: translateX(-100%);
+    animation: skeleton-sweep 1.55s ease-in-out 140ms infinite;
+  }
+  .load-mask.leaving *::after { animation: none; }
+}
+@keyframes skeleton-sweep { to { transform: translateX(100%); } }
+@media (prefers-reduced-motion: reduce) {
+  .load-mask.leaving { animation-duration: 1ms; }
+  .load-ready.entering { animation: none; }
+}
