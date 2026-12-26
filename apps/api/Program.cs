@@ -148,9 +148,20 @@ work.MapPut("/contents/{id:long}", (long id, ContentInput input, HttpContext c, 
 work.MapDelete("/contents/{id:long}", async (long id, HttpContext c, Db db) =>
 {
     var access = await Access(db, Id(c));
-    return await db.Exec("DELETE FROM dbo.Contents WHERE Id=@id AND (@any=1 OR (AuthorId=@user AND @own=1))",
-        ("id", id), ("user", Id(c)), ("own", access.Contains("content.delete_own")), ("any", access.Contains("content.delete_any"))) == 0
-        ? Results.NotFound() : Results.NoContent();
+    await using var connection = await db.Open();
+    await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync();
+    var affected = await db.ExecOn(connection, transaction, """
+        DECLARE @events TABLE(ContentId BIGINT,ContentOwnerId BIGINT,ActorId BIGINT,Title NVARCHAR(255),Action VARCHAR(20));
+        DELETE FROM dbo.Contents
+        OUTPUT deleted.Id,deleted.AuthorId,@user,deleted.Title,'delete'
+        INTO @events(ContentId,ContentOwnerId,ActorId,Title,Action)
+        WHERE Id=@id AND (@any=1 OR (AuthorId=@user AND @own=1));
+        INSERT dbo.ActivityLogs(ContentId,ContentOwnerId,ActorId,Title,Action)
+        SELECT ContentId,ContentOwnerId,ActorId,Title,Action FROM @events;
+        """, ("id", id), ("user", Id(c)), ("own", access.Contains("content.delete_own")),
+        ("any", access.Contains("content.delete_any")));
+    await transaction.CommitAsync();
+    return affected == 0 ? Results.NotFound() : Results.NoContent();
 });
 foreach (var action in new[] { "publish", "unpublish" })
 {
@@ -159,11 +170,28 @@ foreach (var action in new[] { "publish", "unpublish" })
         var access = await Access(db, Id(c));
         if (!access.Contains("content.publish")) return Results.Forbid();
         var status = action == "publish" ? "published" : "unpublished";
-        return await db.Exec("""
-            UPDATE dbo.Contents SET Status=@status, PublishedAt=CASE WHEN @status='published' THEN SYSUTCDATETIME() ELSE PublishedAt END
-            WHERE Id=@id AND (AuthorId=@user OR @any=1)
-            """, ("id", id), ("status", status), ("user", Id(c)), ("any", access.Contains("content.edit_any"))) == 0
-            ? Results.NotFound() : Results.NoContent();
+        await using var connection = await db.Open();
+        await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync();
+        var affected = await db.ExecOn(connection, transaction, """
+            DECLARE @events TABLE(ContentId BIGINT,ContentOwnerId BIGINT,ActorId BIGINT,Title NVARCHAR(255),Action VARCHAR(20));
+            UPDATE dbo.Contents SET Status=@status,
+                PublishedAt=CASE WHEN @status='published' THEN SYSUTCDATETIME() ELSE PublishedAt END
+            OUTPUT inserted.Id,inserted.AuthorId,@user,inserted.Title,@action
+            INTO @events(ContentId,ContentOwnerId,ActorId,Title,Action)
+            WHERE Id=@id AND (AuthorId=@user OR @any=1) AND Status<>@status;
+            INSERT dbo.ActivityLogs(ContentId,ContentOwnerId,ActorId,Title,Action)
+            SELECT ContentId,ContentOwnerId,ActorId,Title,Action FROM @events;
+            """, ("id", id), ("status", status), ("action", action), ("user", Id(c)),
+            ("any", access.Contains("content.edit_any")));
+        if (affected == 0)
+        {
+            var existing = await db.QueryOn(connection, transaction,
+                "SELECT Id FROM dbo.Contents WHERE Id=@id AND (AuthorId=@user OR @any=1)",
+                ("id", id), ("user", Id(c)), ("any", access.Contains("content.edit_any")));
+            if (existing.Count == 0) return Results.NotFound();
+        }
+        await transaction.CommitAsync();
+        return Results.NoContent();
     });
 }
 
@@ -182,6 +210,7 @@ admin.AddEndpointFilter(async (ctx, next) =>
     return access.Contains(required) ? await next(ctx) : Results.Forbid();
 });
 AdminEndpoints.Map(admin);
+DashboardEndpoints.Map(app);
 app.Run();
 
 static long Id(HttpContext c) => long.Parse(c.User.FindFirstValue(ClaimTypes.NameIdentifier)!);
@@ -217,6 +246,7 @@ static async Task<IResult> Save(ContentInput i, long? id, HttpContext c, Db db)
     await using var conn = await db.Open();
     await using var tx = (SqlTransaction)await conn.BeginTransactionAsync();
     (string, object)[] values = [("title", i.Title.Trim()), ("slug", i.Slug!), ("body", i.Body), ("type", i.ContentType), ("user", Id(c))];
+    var action = id is null ? "create" : "update";
     if (id is null)
     {
         var rows = await db.QueryOn(conn, tx, "INSERT dbo.Contents(Title,Slug,Body,ContentType,AuthorId) OUTPUT inserted.Id VALUES(@title,@slug,@body,@type,@user)", values);
@@ -237,6 +267,10 @@ static async Task<IResult> Save(ContentInput i, long? id, HttpContext c, Db db)
         foreach (var tag in i.TagIds.Distinct())
             await db.ExecOn(conn, tx, "INSERT dbo.ContentTags(ContentId,TagId) VALUES(@id,@tag)", ("id", id.Value), ("tag", tag));
     }
+    await db.ExecOn(conn, tx, """
+        INSERT dbo.ActivityLogs(ContentId,ContentOwnerId,ActorId,Title,Action)
+        SELECT Id,AuthorId,@actor,Title,@action FROM dbo.Contents WHERE Id=@id
+        """, ("id", id.Value), ("actor", Id(c)), ("action", action));
     await tx.CommitAsync();
     return Results.Ok(new { id });
 }
