@@ -138,24 +138,14 @@ export default function Cms({publicSite=false, initialSlug, sessionHint=false}:{
   const publish=(e.nativeEvent as SubmitEvent).submitter?.getAttribute('value')==='publish';
   const draft={
    title:String(data.get('title')??''),slug:String(data.get('slug')??''),body:String(data.get('body')??''),
-   contentType:String(data.get('contentType')??'article'),categoryIds:data.getAll('categories').map(Number),tagIds:data.getAll('tags').map(Number),
-   bodyFormat:data.get('bodyFormat')==='html'?'html' as const:'plain' as const,
-   coverImageId:data.get('coverImageId')?Number(data.get('coverImageId')):null,
-   rowVersion:String(data.get('rowVersion')||editing?.rowVersion||'')||undefined,
-   draftId:String(data.get('draftId')||'')||undefined,
-   draftRowVersion:String(data.get('draftRowVersion')||'')||undefined,
+   contentType:String(data.get('contentType')??'article'),categoryIds:data.getAll('categories').map(Number),tagIds:data.getAll('tags').map(Number)
   };
   await act(async()=>{
    const saved=await api<{id:number}>(editing?`/workspace/contents/${editing.id}`:'/workspace/contents',editing?'PUT':'POST',draft);
-   if(draft.draftId){
-    const storageKey=`fieldnotes-draft-${user?.id??'session'}-${editing?.id??'new'}`;
-    try{if(localStorage.getItem(storageKey)===draft.draftId)localStorage.removeItem(storageKey);}catch{}
-   }
    if(publish){
     try{await api(`/workspace/contents/${saved.id}/publish`,'POST');}
     catch(cause){
-     const persisted=await api<Content>(`/workspace/contents/${saved.id}`).catch(()=>null);
-     setEditing(persisted??{...editing,...draft,id:saved.id,rowVersion:undefined,authorId:editing?.authorId??user?.id,status:editing?.status??'draft'});
+     setEditing({...editing,...draft,id:saved.id,authorId:editing?.authorId??user?.id,status:editing?.status??'draft'});
      throw new Error(`تغییرات ذخیره شد، اما انتشار انجام نشد. ${(cause as Error).message}`);
     }
    }
@@ -227,7 +217,7 @@ export default function Cms({publicSite=false, initialSlug, sessionHint=false}:{
   </div>
   <p className="muted"><span className="button">ساخت حساب</span></p>
  </>}><h1>{mode==='login'?'ورود به پنل مدیریت':'ساخت حساب نویسنده'}</h1><form className="form" onSubmit={auth}>{mode==='register'&&<label>نام و نام خانوادگی<input name="fullName" dir="auto" autoComplete="name" required maxLength={150}/></label>}<label>ایمیل<input name="email" dir="ltr" type="email" autoComplete="email" required maxLength={255}/></label><label>رمز عبور<span className="password-field"><input aria-describedby={mode==='register'?'password-help':undefined} name="password" dir="ltr" type={showPassword?'text':'password'} autoComplete={mode==='register'?'new-password':'current-password'} required minLength={10} maxLength={128}/><button type="button" aria-label={showPassword?'مخفی کردن رمز عبور':'نمایش رمز عبور'} aria-pressed={showPassword} onClick={()=>setShowPassword(!showPassword)}>{showPassword?<EyeOff size={18}/>:<Eye size={18}/>}</button></span></label>{mode==='register'&&<span id="password-help" className="muted">دست‌کم ۱۰ کاراکتر وارد کنید.</span>}<Button disabled={busy}>{busy?'لطفاً منتظر بمانید…':mode==='login'?'ورود':'ساخت حساب'}</Button></form><p className="muted">{mode==='login'?'حساب نویسنده ندارید؟':'حساب کاربری دارید؟'} <button className="button button-ghost" onClick={()=>navigate(mode==='login'?'register':'login')}>{mode==='login'?'ساخت حساب':'ورود'}</button></p></LoadingRegion></div></section>}
- {mode==='article'&&<article className="article"><button className="back" onClick={()=>{history.replaceState(null,'','/site');navigate('public');}}>→ بازگشت به نشریه</button><LoadingRegion pending={articlePending} placeholder={<ArticleSkeleton/>}>{detail&&<><div className="eyebrow" style={{marginTop:30}}>{contentTypeLabel(detail.contentType)}</div><h1>{detail.title}</h1><p className="meta">{detail.authorName} {detail.publishedAt&&`· ${formatDate(detail.publishedAt)}`}</p>{detail.bodyFormat==='html'?<div className="article-body rich-article-body" dir="auto" dangerouslySetInnerHTML={{__html:detail.body??''}}/>:<div className="article-body" dir="auto">{detail.body}</div>}</>}</LoadingRegion></article>}
+ {mode==='article'&&<article className="article"><button className="back" onClick={()=>{history.replaceState(null,'','/site');navigate('public');}}>→ بازگشت به نشریه</button><LoadingRegion pending={articlePending} placeholder={<ArticleSkeleton/>}>{detail&&<><div className="eyebrow" style={{marginTop:30}}>{contentTypeLabel(detail.contentType)}</div><h1>{detail.title}</h1><p className="meta">{detail.authorName} {detail.publishedAt&&`· ${formatDate(detail.publishedAt)}`}</p><div className="article-body" dir="auto">{detail.body}</div></>}</LoadingRegion></article>}
  {(user||!sessionReady)&&['workspace','editor','categories','users','tags','roles'].includes(mode)&&<section className="workspace">{mode!=='editor'&&<div className={`toolbar ${mode==='workspace'?'workspace-toolbar':''}`}><div><h1 id="workspace-heading" tabIndex={-1} className="section-title">{{overview:'نمای کلی',workspace:'مطالب',editor:editing?'ویرایش مطلب':'مطلب جدید',categories:'دسته‌بندی‌ها',users:'کاربران',tags:'برچسب‌ها',roles:'نقش‌ها و مجوزها'}[mode]}</h1></div>{mode==='workspace'&&(!sessionReady||has('content.create'))&&<Button className="cms-motion-action" disabled={loading||!sessionReady} onClick={()=>moveWorkspace('editor')}><Plus size={16}/>مطلب جدید</Button>}</div>}
  {mode==='workspace'&&<><div className="cms-stats">{[['همهٔ مطالب',''],['پیش‌نویس‌ها','draft'],['منتشرشده','published'],['لغو انتشارشده','unpublished']].map(([label,status])=><button key={label} aria-pressed={statusFilter===status} onClick={()=>{setStatusFilter(status);setPage(1);}}><span>{label}</span><strong>{loading?<Bar width="1.1em"/>:formatNumber(status?items.filter(c=>c.status===status).length:items.length)}</strong></button>)}</div><div className="content-controls"><label className="cms-search"><span><Search size={16}/><span className="sr-only">جست‌وجو با عنوان</span></span><input type="search" dir="auto" placeholder="جست‌وجو با عنوان" value={contentQuery} onChange={e=>{setContentQuery(e.target.value);setPage(1);}}/></label><label className="sort-control">مرتب‌سازی<select value={sort} onChange={event=>{setSort(event.target.value);setPage(1);}}><option value="updated">آخرین ویرایش</option><option value="title">عنوان مطلب</option></select></label><span className="result-count">{formatNumber(filteredItems.length)} مطلب</span></div></>}
  {mode==='workspace'&&<LoadingRegion pending={loading} placeholder={<RecordSkeleton section="content"
@@ -236,7 +226,7 @@ export default function Cms({publicSite=false, initialSlug, sessionHint=false}:{
  {mode==='editor'&&<LoadingRegion pending={editorPending} placeholder={
   <ContentEditor content={editing} categories={[]} tags={[]} canPublish={!!editing&&canPublish(editing)}
    busy={false} placeholder onBack={()=>{}} onSave={()=>{}}/>
- }><ContentEditor key={editing?.id??'new'} userId={user?.id} content={editing} categories={categories} tags={tags}
+ }><ContentEditor key={editing?.id??'new'} content={editing} categories={categories} tags={tags}
   canPublish={editing ? canPublish(editing) : has('content.publish')} busy={busy} onBack={()=>moveWorkspace('workspace')} onSave={save}/></LoadingRegion>}
  {user&&mode==='categories'&&has('category.manage')&&<AdminPanel key="categories" section="categories" account={user}/>}
  {user&&mode==='users'&&has('user.manage')&&<AdminPanel key="users" section="users" account={user}/>}

@@ -181,15 +181,3 @@ html[data-theme=dark] .cms-body .notice { background:#133b2a; color:#86efac; }ht
 @media(prefers-reduced-motion:no-preference) { .overview-card,.overview-stats { animation:overview-enter 250ms ease-out both; }@keyframes overview-enter { from { opacity:0; transform:translateY(8px); }to { opacity:1; transform:none; } } }
 .overview-quick { display:flex; align-items:center; gap:12px; flex-wrap:wrap; margin-top:24px; font-size:12px; }.overview-quick>span { color:var(--muted-foreground); margin-inline-end:8px; }.overview-quick button { display:flex; align-items:center; gap:10px; padding:10px 14px; background:var(--card); border:1px solid var(--border); border-radius:8px; }.overview-quick button:hover { color:var(--primary); border-color:var(--primary); }
 .recharts-cartesian-axis-tick-value { fill:var(--muted-foreground); }.recharts-tooltip-wrapper { z-index:5; }
-
-.rich-article-body { white-space: normal; overflow-wrap: anywhere; }
-.rich-article-body :is(h2,h3) { font-weight: 720; margin-block: 1.6em .6em; }
-.rich-article-body h2 { font-size: 1.5em; }
-.rich-article-body h3 { font-size: 1.25em; }
-.rich-article-body :is(p,ul,ol,blockquote,pre) { margin-block: 1em; }
-.rich-article-body ul { list-style: disc; padding-inline-start: 1.7em; }
-.rich-article-body ol { list-style: decimal; padding-inline-start: 1.7em; }
-.rich-article-body blockquote { border-inline-start: 3px solid var(--primary); padding-inline-start: 1em; }
-.rich-article-body pre { direction: ltr; text-align: start; white-space: pre-wrap; background: var(--card); padding: 1em; border-radius: 8px; }
-.rich-article-body a { color: var(--primary); text-decoration: underline; }
-.rich-article-body img { max-width: 100%; height: auto; border-radius: 12px; }
