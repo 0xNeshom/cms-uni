@@ -16,7 +16,7 @@
 }
 
 .editor-segments[data-section='organization']::before {
-  transform: translateX(calc(-100% - 3px));
+  transform: translateX(calc(100% + 3px));
 }
 
 .editor-segments button[aria-pressed=true] {

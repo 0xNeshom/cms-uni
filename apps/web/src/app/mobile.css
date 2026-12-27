@@ -1,7 +1,7 @@
 .mobile-header, .cms-body .create-toggle { display: none; }
 .cms-search { position: relative; }
-.cms-search > span { position: absolute; inset-block: 0; inset-inline-start: 14px; color: #64748b; pointer-events: none; }
-.cms-search input { padding-inline-start: 40px; }
+.cms-search > span { position: absolute; inset: 0 auto 0 14px; color: #64748b; pointer-events: none; }
+.cms-search input { padding-left: 40px; }
 .cms-body .table-wrap td { overflow-wrap: anywhere; }
 
 @media (max-width: 850px) {
@@ -26,7 +26,7 @@
   .mobile-public { min-height: 44px; gap: 4px; font-size: 13px; color: #1857ad; font-weight: 600; }
   body:has(.mobile-menu[open]) { overflow: hidden; }
   .mobile-menu {
-    margin: 0; margin-inline-end: auto;
+    margin: 0 0 0 auto;
     border: 0;
     padding: 0;
     color: var(--foreground);

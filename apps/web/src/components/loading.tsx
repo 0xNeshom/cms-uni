@@ -16,7 +16,7 @@ export function LoadingRegion({pending, placeholder, children}: LoadingProps) {
   }
 
   return <div className="load-region" aria-busy={pending}>
-    {pending && <span className="sr-only" role="status">در حال بارگذاری…</span>}
+    {pending && <span className="sr-only" role="status">Loading…</span>}
     {(pending || leaving) && <div inert aria-hidden="true"
       className={leaving ? 'load-mask leaving' : 'load-mask'}
       onAnimationEnd={event=>{
@@ -36,12 +36,12 @@ export function RecordSkeleton({section,actions=2,count=4}:{
   count?:number;
 }) {
   const columns = {
-    content:['عنوان','نویسنده','وضعیت','عملیات'],
-    categories:['نام','عملیات'],
-    tags:['نام','عملیات'],
-    users:['نام','ایمیل','نقش‌ها','وضعیت','عملیات'],
-    roles:['نام','دسترسی‌ها','عملیات'],
-    permissions:['دسترسی','توضیحات','عملیات']
+    content:['Title','Author','Status','Actions'],
+    categories:['Name','Actions'],
+    tags:['Name','Actions'],
+    users:['Name','Email','Roles','Status','Actions'],
+    roles:['Name','Permissions','Actions'],
+    permissions:['Permission','Description','Actions']
   }[section];
   const content = section==='content';
   return <div className={content?'table-wrap content-list':'table-wrap'}>
@@ -52,11 +52,11 @@ export function RecordSkeleton({section,actions=2,count=4}:{
           {content && <div className="muted"><Bar width="3.3rem"/></div>}
         </td>
         {columns.slice(1,-1).map(label=><td key={label}>
-          {content && label==='وضعیت' ? <span className="badge skeleton-block">منتشرشده</span>
-            : <Bar width={label==='دسترسی‌ها'?'95%':'min(9rem, 75%)'}/>}
+          {content && label==='Status' ? <span className="badge skeleton-block">Published</span>
+            : <Bar width={label==='Permissions'?'95%':'min(9rem, 75%)'}/>}
         </td>)}
         <td><div className="actions">{Array.from({length:actions},(_,i)=>
-          <span key={i} className="button skeleton-block">{['ویرایش','انتشار','حذف'][i]}</span>)}</div></td>
+          <span key={i} className="button skeleton-block">{['Edit','Publish','Delete'][i]}</span>)}</div></td>
       </tr>)}</tbody>
     </table>
   </div>;
