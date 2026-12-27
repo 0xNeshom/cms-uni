@@ -1,4 +1,9 @@
 const messages: Record<string, string> = {
+  'This draft was changed in another tab.': 'پیش‌نویس در تب دیگری تغییر کرده است. متن فعلی را کپی کنید و صفحه را تازه‌سازی کنید.',
+  'This content was changed in another tab.': 'نسخهٔ اصلی مطلب تغییر کرده است. متن فعلی را کپی کنید و دوباره مطلب را باز کنید.',
+  'This draft has already been saved.': 'این پیش‌نویس قبلاً ذخیره شده است.',
+  'This media cannot be attached.': 'این تصویر دیگر در دسترس نیست یا مجوز استفاده از آن را ندارید.',
+  'Published content needs readable text.': 'برای انتشار، متن مطلب را تکمیل کنید.',
   'The values conflict with an existing record or database rule.': 'اطلاعات واردشده با یک رکورد موجود یا قوانین ثبت اطلاعات سازگار نیست.',
   'Refresh the page and try again.': 'صفحه را تازه‌سازی کنید و دوباره تلاش کنید.',
   'Enter a valid title, slug, body, and content type.': 'عنوان، نامک، متن و نوع مطلب را بررسی کنید.',
@@ -27,5 +32,6 @@ const fallback: Record<number, string> = {
 
 export function apiErrorMessage(status: number, message?: unknown) {
   if (typeof message === 'string' && Object.hasOwn(messages, message)) return messages[message];
+  if (typeof message === 'string' && /[\u0600-\u06ff]/u.test(message)) return message;
   return fallback[status] ?? 'انجام درخواست ممکن نشد. دوباره تلاش کنید.';
 }
