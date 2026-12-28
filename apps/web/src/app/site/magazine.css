@@ -1,0 +1,109 @@
+.journal {
+  min-block-size: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--background);
+  color: var(--foreground);
+}
+.journal-shell {
+  inline-size: min(calc(100% - 2rem), 68rem);
+  margin-inline: auto;
+}
+.journal-header, .journal-footer {
+  background: #fff;
+  border-block-end: 1px solid var(--border);
+}
+.journal-header nav, .journal-brand, .journal-nav, .journal-back, .story-byline {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+}
+.journal-header nav {
+  min-block-size: 4.25rem;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding-block: .5rem;
+}
+.journal-brand { font-weight: 800; color: #245cbb; }
+.journal-main { flex: 1; padding-block: clamp(1.75rem, 5vw, 4rem); }
+.journal-intro { margin-block-end: 2rem; }
+.journal-intro h1, .journal-article h1 {
+  font-size: clamp(2rem, 5vw, 3.25rem);
+  line-height: 1.35;
+  margin-block: 0 .5rem;
+  overflow-wrap: anywhere;
+}
+.journal-intro p, .story-card p, .story-byline, .journal-list-heading span { color: var(--muted-foreground); }
+.story-card, .journal-message, .journal-filters, .journal-article {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #fff;
+  padding: clamp(1rem, 3vw, 2rem);
+}
+.story-card { overflow-wrap: anywhere; }
+.story-card h2 { font-size: 1.25rem; margin-block: .5rem; }
+.story-card a:hover, .journal a:focus-visible { text-decoration: underline; }
+.story-card p { margin-block: .5rem 1rem; line-height: 1.85; }
+.story-feature {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  background: #eef4ff;
+  border-color: #cfddf6;
+}
+.story-feature h2 { font-size: clamp(1.5rem, 4vw, 2.25rem); }
+.story-feature-icon { flex: none; color: #3975db; }
+.story-type { color: #245cbb; font-weight: 700; font-size: .875rem; }
+.story-byline { flex-wrap: wrap; font-size: .875rem; }
+.journal-list { margin-block-start: 2.5rem; }
+.journal-list-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: .75rem;
+}
+.journal-filters {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)) auto;
+  align-items: end;
+  gap: .75rem;
+  margin-block: .75rem 1rem;
+  padding: 1rem;
+}
+.journal-filters label { display: grid; gap: .3rem; min-inline-size: 0; font-size: .875rem; }
+.journal-filters :is(input, select) {
+  min-block-size: 2.65rem;
+  inline-size: 100%;
+  border: 1px solid #cbd4e3;
+  border-radius: 8px;
+  padding-inline: .65rem;
+  background: #fff;
+  color: inherit;
+  font: inherit;
+}
+.journal-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+.journal-reset { display: inline-block; margin-block-end: 1rem; color: #245cbb; }
+.journal-message { text-align: center; }
+.journal-message a, .journal-back { color: #245cbb; }
+.journal-article { max-inline-size: 720px; margin-inline: auto; }
+.journal-article-header { background: transparent; border-block-end: 1px solid var(--border); margin-block: 1.5rem; padding-block-end: 1.25rem; }
+.journal-body { font-size: 18px; line-height: 2; white-space: pre-wrap; overflow-wrap: anywhere; }
+.journal-footer { padding-block: 1.25rem; border-block-start: 1px solid var(--border); border-block-end: 0; color: var(--muted-foreground); }
+.journal :focus-visible { outline: 2px solid #245cbb; outline-offset: 3px; }
+@media (max-width: 760px) {
+  .journal-grid, .journal-filters { grid-template-columns: minmax(0, 1fr); }
+  .story-feature-icon { display: none; }
+}
+
+.journal-article-header h1 { font-size: clamp(1.65rem, 3vw, 2.4rem); line-height: 1.6; }
+.journal .button-primary { background: var(--primary); color: white; }
+.journal .button-primary:hover { background: var(--primary-hover); }
+.journal .story-byline { font-size: .9rem; }
+
+.journal-list-heading h2 { font-size: var(--type-section); }
+.journal .story-card,
+.journal .journal-filters,
+.journal .journal-article { border-radius: var(--radius-panel); }
+.journal-filters :is(input, select) { min-block-size: 44px; }
+.journal .button { min-block-size: 44px; }

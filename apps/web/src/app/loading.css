@@ -41,9 +41,8 @@
 @media (min-width: 761px) {
   .cms-dashboard .table-wrap table { table-layout: fixed; }
   .cms-dashboard .table-wrap th:last-child { width: 28%; }
-  .cms-dashboard .content-list th:last-child { width: clamp(270px, 34%, 345px); }
-  .cms-dashboard .content-list th:nth-child(3) { width: 132px; }
-  .cms-dashboard .content-list th:nth-child(2) { width: 18%; }
+  .cms-dashboard .content-list table { table-layout: auto; }
+  .cms-dashboard .content-list th:last-child { width: 76px; }
 }
 @media (prefers-reduced-motion: no-preference) {
   .skeleton-bar::after, .skeleton-block::after, .load-mask .button::after {

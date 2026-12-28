@@ -1,25 +1,53 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
-import { Bar, LoadingRegion, RecordSkeleton } from '@/components/loading';
-import { Button } from '@/components/ui/button';
-import { api, type Category, type Permission, type Role, type Tag, type User } from '@/lib/api';
+import { toast } from 'sonner';
 
-type Section = 'tags' | 'users' | 'roles' | 'categories';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { LoadingRegion, RecordSkeleton } from '@/components/loading';
+import { Plus, X } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { api, type Category, type Role, type Tag, type User } from '@/lib/api';
+
+import { formatNumber, normalizeSearch, roleLabel } from '@/lib/fa';
+import './forms.css';
+
+type Section = 'tags' | 'users' | 'categories';
 
 export function AdminPanel({section, account}: {section:Section;account:User}) {
   const [categories,setCategories] = useState<Category[]>([]);
-  const [creating,setCreating] = useState(false);
+  const recordDialog = useRef<HTMLDialogElement>(null);
+  const [formOpen,setFormOpen] = useState(false);
   const [tags,setTags] = useState<Tag[]>([]);
   const [users,setUsers] = useState<User[]>([]);
   const [roles,setRoles] = useState<Role[]>([]);
-  const [permissions,setPermissions] = useState<Permission[]>([]);
-  const [permissionEdit,setPermissionEdit] = useState<Permission|null>(null);
-  const [edit,setEdit] = useState<Tag|Role|User|Category|null>(null);
-  const [error,setError] = useState('');
-  const [notice,setNotice] = useState('');
+  const [edit,setEdit] = useState<Tag|User|Category|null>(null);
   const [busy,setBusy] = useState(false);
   const [loading,setLoading] = useState(true);
+  const [query, setQuery] = useState('');
+  const [sort, setSort] = useState('name');
+  const [statusFilter, setStatusFilter] = useState('all');
+  const [page, setPage] = useState(1);
+  const [deletion, setDeletion] = useState<{title:string; action:()=>Promise<unknown>; message:string}|null>(null);
+  const deleteDialog = useRef<HTMLDialogElement>(null);
+
+  function openForm(row: Tag | User | Category | null) {
+    setEdit(row);
+
+
+    setFormOpen(true);
+  }
+
+  useEffect(() => {
+    if (formOpen) recordDialog.current?.showModal();
+  }, [formOpen]);
+
+  function confirmDeletion(title:string, action:()=>Promise<unknown>, message:string) {
+    setDeletion({title, action, message});
+  }
+
+  useEffect(() => {
+    if (deletion && !deleteDialog.current?.open) deleteDialog.current?.showModal();
+  }, [deletion]);
 
   async function load() {
     if(section==='categories') setCategories(await api<Category[]>('/categories'));
@@ -28,32 +56,26 @@ export function AdminPanel({section, account}: {section:Section;account:User}) {
       setUsers(await api<User[]>('/admin/users'));
       if(account.roles.includes('Admin')) setRoles(await api<Role[]>('/admin/roles'));
     }
-    if(section==='roles') {
-      const [roleData, permissionData] = await Promise.all([
-        api<Role[]>('/admin/roles'), api<Permission[]>('/admin/permissions')
-      ]);
-      setRoles(roleData);
-      setPermissions(permissionData);
-    }
+
   }
 
   useEffect(()=>{
-    void Promise.resolve().then(load).catch(e=>setError(e.message)).finally(()=>setLoading(false));
+    void Promise.resolve().then(load).catch(e=>toast.error(e.message)).finally(()=>setLoading(false));
     // The parent remounts this panel when its section changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   },[]);
 
   async function change(action:()=>Promise<unknown>, message:string) {
     setBusy(true);
-    setError('');
-    setNotice('');
+
+
     try {
       await action();
       setEdit(null);
-      setNotice(message);
+      toast.success(message);
       await load();
     } catch(e) {
-      setError((e as Error).message);
+      toast.error((e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -65,114 +87,103 @@ export function AdminPanel({section, account}: {section:Section;account:User}) {
     const data = new FormData(form);
     const payload = Object.fromEntries(data);
     void change(async()=>{
-      if(section==='roles') {
-        await api(edit?`/admin/roles/${edit.id}`:'/admin/roles',edit?'PUT':'POST',
-          {...payload,permissions:data.getAll('permissions')});
-      } else if(section==='users' && edit) {
+      if(section==='users' && edit) {
         const roles = account.roles.includes('Admin') ? data.getAll('roles') : undefined;
         await api(`/admin/users/${edit.id}`,'PUT',{...payload,isActive:data.has('isActive'),roles});
       } else {
         await api(edit?`/admin/${section}/${edit.id}`:`/admin/${section}`,edit?'PUT':'POST',payload);
       }
-      form.reset();
-      setCreating(false);
-    },'Saved.');
+      recordDialog.current?.close();
+    },'تغییرات ذخیره شد.');
   }
 
   const user = section==='users' ? edit as User|null : null;
-  const role = section==='roles' ? edit as Role|null : null;
   const category = section==='categories' ? edit as Category|null : null;
-  const recordName = {users:'user',roles:'role',categories:'category',tags:'tag'}[section];
-  const rows = section==='categories' ? categories : section==='tags' ? tags : section==='users' ? users : roles;
+  const recordName = {users:'کاربر',categories:'دسته‌بندی',tags:'برچسب'}[section];
+  const rows = section==='categories' ? categories : section==='tags' ? tags : users;
 
-  return <div className="form">
-    {error&&<div className="error" role="alert">{error}</div>}
-    {notice&&<div className="notice" role="status">{notice}</div>}
-    {!edit&&<button className="create-toggle button button-primary" type="button" aria-expanded={creating} aria-controls="record-form" onClick={()=>setCreating(!creating)}>
-      {creating?'Close form':`+ Create ${recordName}`}
-    </button>}
-    <form id="record-form" className="form editor" data-expanded={creating||!!edit} key={edit?.id??'new'} onSubmit={save}>
-      <h2>{edit?'Edit':'Create'} {recordName}</h2>
+  const filteredRows = rows.filter(row => {
+    const name = 'name' in row ? row.name : row.fullName;
+    const extra = 'email' in row ? row.email : 'description' in row ? row.description ?? '' : '';
+    if ('isActive' in row && statusFilter !== 'all' && Boolean(row.isActive) !== (statusFilter === 'active')) return false;
+    return normalizeSearch(`${name} ${extra}`).includes(normalizeSearch(query));
+  }).sort((a,b) => {
+    if(sort==='newest') return b.id-a.id;
+    const left = 'name' in a ? a.name : a.fullName;
+    const right = 'name' in b ? b.name : b.fullName;
+    return left.localeCompare(right,'fa') * (sort==='reverse'?-1:1);
+  });
+  const pageCount = Math.max(1,Math.ceil(filteredRows.length/10));
+  const currentPage = Math.min(page,pageCount);
+  const visibleRows = filteredRows.slice((currentPage-1)*10,currentPage*10);
+
+  return <div className="form admin-panel">
+    <dialog ref={recordDialog} className="record-dialog" aria-labelledby="record-title"
+      onCancel={event=>{if(busy) event.preventDefault();}}
+      onClose={()=>{setFormOpen(false);setEdit(null);}}>
+      {formOpen && <form id="record-form" className="form" onSubmit={save}>
+      <div className="record-heading">
+        <h2 id="record-title">{edit?'ویرایش':'افزودن'} {recordName}</h2>
+        <Button type="button" variant="ghost" aria-label="بستن" disabled={busy} onClick={()=>recordDialog.current?.close()}><X size={18}/></Button>
+      </div>
       {section==='users'?<>
-        <label>Full name<input name="fullName" maxLength={150} defaultValue={user?.fullName} required/></label>
-        <label>Email<input name="email" type="email" maxLength={255} defaultValue={user?.email} required/></label>
-        {!user?<label>Initial password<input name="password" type="password" autoComplete="new-password" minLength={10} maxLength={128} required/></label>:
-          <div className="checks"><label><input type={user.id===account.id?'hidden':'checkbox'} name="isActive" defaultChecked={user.isActive}/>Active account</label></div>}
-        {user&&account.roles.includes('Admin')&&<fieldset><legend>Assigned roles</legend><div className="checks">
-          {roles.map(item=><label key={item.id}><input name="roles" type={user.id===account.id&&item.name==='Admin'?'hidden':'checkbox'} value={item.name} defaultChecked={user.roles.includes(item.name)}/>{item.name}</label>)}
+        <label>نام و نام خانوادگی<input dir="auto" name="fullName" maxLength={150} defaultValue={user?.fullName} required/></label>
+        <label>ایمیل<input name="email" type="email" maxLength={255} dir="ltr" defaultValue={user?.email} required/></label>
+        {!user?<label>رمز عبور اولیه<input name="password" dir="ltr" type="password" autoComplete="new-password" minLength={10} maxLength={128} required/></label>:
+          <div className="checks"><label><input type={user.id===account.id?'hidden':'checkbox'} name="isActive" defaultChecked={user.isActive}/>حساب فعال</label></div>}
+        {user&&account.roles.includes('Admin')&&<fieldset><legend>نقش‌های کاربر</legend><div className="checks">
+          {roles.map(item=><label key={item.id}><input name="roles" type={user.id===account.id&&item.name==='Admin'?'hidden':'checkbox'} value={item.name} defaultChecked={user.roles.includes(item.name)}/>{roleLabel(item.name)}</label>)}
         </div></fieldset>}
       </>:<>
-        <label>Name<input name="name" maxLength={section==='roles'?50:100} defaultValue={(edit as Role|Tag|null)?.name} readOnly={role?.name==='Author'} required/></label>
+        <label>نام<input name="name" maxLength={100} defaultValue={(edit as Tag|null)?.name} required/></label>
         {section==='categories'&&<>
-          <label>URL slug<input name="slug" defaultValue={category?.slug} maxLength={150} pattern="[a-z0-9]+(?:-[a-z0-9]+)*" required/></label>
-          <label>Description<input name="description" defaultValue={category?.description}/></label>
-        </>}
-        {section==='roles'&&<>
-          <label>Description<input name="description" maxLength={255} defaultValue={role?.description??''}/></label>
-          <fieldset><legend>Permissions</legend><LoadingRegion pending={loading} placeholder={
-            <div className="checks">{Array.from({length:11},(_,i)=><label key={i}><Bar width={i%2?'7rem':'8rem'}/></label>)}</div>
-          }><div className="checks">{permissions.map(permission=><label key={permission.id}><input type="checkbox" name="permissions" value={permission.name} defaultChecked={role?.permissions.includes(permission.name)}/>{permission.name}</label>)}</div></LoadingRegion></fieldset>
+          <label>نامک<input name="slug" dir="ltr" title="حروف کوچک انگلیسی، عدد و خط تیره" defaultValue={category?.slug} maxLength={150} pattern="[a-z0-9]+(?:-[a-z0-9]+)*" required/></label>
+          <label>توضیحات<input name="description" defaultValue={category?.description}/></label>
         </>}
       </>}
-      <div className="actions"><Button disabled={busy||loading}>{edit?'Save changes':'Create'}</Button>{edit&&<Button type="button" variant="outline" onClick={()=>setEdit(null)}>Cancel</Button>}</div>
-    </form>
-
-
+      <div className="actions">
+        <Button disabled={busy||loading}>{busy?'در حال ذخیره…':edit?'ذخیرهٔ تغییرات':'افزودن'}</Button>
+        <Button type="button" variant="outline" disabled={busy} onClick={()=>recordDialog.current?.close()}>انصراف</Button>
+      </div>
+      </form>}
+    </dialog>
+    <div className="admin-list-tools">
+      <label>جست‌وجو<input dir="auto" type="search" value={query} onChange={event=>{setQuery(event.target.value);setPage(1);}} placeholder={`جست‌وجوی ${recordName}…`}/></label>
+      <label>مرتب‌سازی<select value={sort} onChange={event=>{setSort(event.target.value);setPage(1);}}><option value="name">نام، از ابتدا</option><option value="reverse">نام، از انتها</option><option value="newest">جدیدترین</option></select></label>
+      {section==='users'&&<label>وضعیت حساب<select value={statusFilter} onChange={event=>{setStatusFilter(event.target.value);setPage(1);}}><option value="all">همهٔ حساب‌ها</option><option value="active">فعال</option><option value="inactive">غیرفعال</option></select></label>}
+      <div className="admin-list-actions">
+        <span className="muted" role="status">{formatNumber(filteredRows.length)} مورد</span>
+        <Button disabled={loading||busy} aria-haspopup="dialog" onClick={()=>openForm(null)}><Plus size={18}/>افزودن {recordName}</Button>
+      </div>
+    </div>
     <LoadingRegion pending={loading} placeholder={<RecordSkeleton section={section} actions={section==='users'?1:2}/>}>
-    {rows.length===0?<p className="muted">No records yet.</p>:
-      <div className="table-wrap"><table><thead><tr><th>Name</th>{section==='users'&&<><th>Email</th><th>Roles</th><th>Status</th></>}{section==='roles'&&<th>Permissions</th>}<th>Actions</th></tr></thead><tbody>
-        {rows.map(row=>{
+    {filteredRows.length===0?<p className="muted">{query || statusFilter!=='all' ? 'موردی با این فیلترها پیدا نشد.' : 'هنوز موردی ثبت نشده است.'}</p>:
+      <div className="table-wrap"><table><thead><tr><th>نام</th>{section==='users'&&<><th>ایمیل</th><th>نقش‌ها</th><th>وضعیت</th></>}<th>عملیات</th></tr></thead><tbody>
+        {visibleRows.map(row=>{
           const member = 'email' in row ? row : null;
-          const itemRole = 'name' in row && 'permissions' in row && Array.isArray(row.permissions) ? {name:row.name,permissions:row.permissions} : null;
           const name = 'name' in row ? row.name : row.fullName;
           return <tr key={row.id}>
-            <td>{name}</td>
-            {member&&<><td data-label="Email">{member.email}</td><td data-label="Roles">{member.roles.join(', ')}</td><td data-label="Status">{member.isActive?'Active':'Inactive'}</td></>}
-            {itemRole&&<td data-label="Permissions">{itemRole.permissions.join(', ')||'None'}</td>}
+            <td dir="auto">{name}</td>
+            {member&&<><td data-label="ایمیل"><bdi dir="ltr">{member.email}</bdi></td><td data-label="نقش‌ها">{member.roles.map(roleLabel).join('، ')}</td><td data-label="وضعیت">{member.isActive?'فعال':'غیرفعال'}</td></>}
             <td><div className="actions">
-              {itemRole?.name!=='Admin'&&<Button variant="outline" disabled={busy} onClick={()=>{setCreating(false);setEdit(row);setError('');
-                requestAnimationFrame(()=>document.querySelector<HTMLElement>('.workspace .editor input')?.focus());}}>Edit</Button>}
-              {(section==='tags'||section==='categories'||(itemRole&&itemRole.name!=='Admin'&&itemRole.name!=='Author'))&&
+              <Button variant="outline" disabled={busy} aria-haspopup="dialog" onClick={()=>openForm(row)}>ویرایش</Button>
+              {(section==='tags'||section==='categories')&&
                 <Button variant="ghost" disabled={busy} onClick={()=>{
-                  if(confirm(`Delete “${name}”?`)) void change(()=>api(`/admin/${section}/${row.id}`,'DELETE'),'Deleted.');
-                }}>Delete</Button>}
+                  confirmDeletion(`حذف «${name}»`, ()=>api(`/admin/${section}/${row.id}`,'DELETE'),'مورد انتخاب‌شده حذف شد.');
+                }}>حذف</Button>}
             </div></td>
           </tr>;
         })}
       </tbody></table></div>}
     </LoadingRegion>
-    {section==='roles'&&<section className="form">
-      <h2>Permission catalog</h2>
-      <form className="filters" key={permissionEdit?.id??'new'} onSubmit={event=>{
-        event.preventDefault();
-        const form = event.currentTarget;
-        const data = Object.fromEntries(new FormData(form));
-        void change(async()=>{
-          await api(permissionEdit?`/admin/permissions/${permissionEdit.id}`:'/admin/permissions',permissionEdit?'PUT':'POST',data);
-          form.reset();
-          setPermissionEdit(null);
-        },'Permission saved.');
-      }}>
-        <label>Permission code<input name="name" defaultValue={permissionEdit?.name} placeholder="content.review" maxLength={100} required/></label>
-        <label>Description<input name="description" defaultValue={permissionEdit?.description??''} maxLength={255}/></label>
-        <Button disabled={busy||loading}>{permissionEdit?'Save permission':'Add permission'}</Button>
-        {permissionEdit&&<Button type="button" variant="outline" onClick={()=>setPermissionEdit(null)}>Cancel</Button>}
-      </form>
-      <LoadingRegion pending={loading} placeholder={<RecordSkeleton section="permissions" actions={1}/>}>
-      <div className="table-wrap"><table><thead><tr><th>Permission</th><th>Description</th><th>Actions</th></tr></thead><tbody>
-        {permissions.map(permission=><tr key={permission.id}><td>{permission.name}</td><td>{permission.description}</td>
-          <td>{permission.isBuiltIn?'Built-in':<div className="actions">
-            <Button variant="outline" disabled={busy} onClick={()=>{
-              setPermissionEdit(permission);
-              requestAnimationFrame(()=>document.querySelector<HTMLElement>('.workspace .filters input')?.focus());
-            }}>Edit</Button>
-            <Button variant="ghost" disabled={busy} onClick={()=>{
-              if(confirm(`Delete permission “${permission.name}” and its role assignments?`))
-                void change(async()=>{await api(`/admin/permissions/${permission.id}`,'DELETE');setPermissionEdit(null);},'Permission deleted.');
-            }}>Delete</Button>
-          </div>}</td></tr>)}
-      </tbody></table></div>
-      </LoadingRegion>
-    </section>}
+    {filteredRows.length>10&&<nav className="admin-pagination" aria-label="صفحه‌بندی فهرست">
+      <Button variant="outline" disabled={currentPage===1} onClick={()=>setPage(currentPage-1)}>قبلی</Button>
+      <span>صفحهٔ {formatNumber(currentPage)} از {formatNumber(pageCount)}</span>
+      <Button variant="outline" disabled={currentPage===pageCount} onClick={()=>setPage(currentPage+1)}>بعدی</Button>
+    </nav>}
+    <dialog ref={deleteDialog} className="confirm-dialog" onClose={()=>setDeletion(null)} onClick={event=>{if(event.target===event.currentTarget)deleteDialog.current?.close();}} aria-labelledby="admin-delete-title" aria-describedby="admin-delete-description">
+      <h2 id="admin-delete-title">{deletion?.title}</h2><p id="admin-delete-description">این عملیات قابل بازگشت نیست. برای ادامه تأیید کنید.</p>
+      <div className="actions"><Button type="button" variant="outline" onClick={()=>deleteDialog.current?.close()}>انصراف</Button><Button type="button" variant="destructive" disabled={busy} onClick={()=>{deleteDialog.current?.close();if(deletion)void change(deletion.action,deletion.message);}}>حذف</Button></div>
+    </dialog>
   </div>;
 }
