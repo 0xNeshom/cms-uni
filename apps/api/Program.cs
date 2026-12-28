@@ -3,7 +3,7 @@ using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Identity;
-using Microsoft.Data.SqlClient;
+using Npgsql;
 using static Accounts;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -22,7 +22,7 @@ builder.Services.AddAuthentication("session").AddCookie("session", o =>
         var id = context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier);
         var db = context.HttpContext.RequestServices.GetRequiredService<Db>();
         if (!long.TryParse(id, out var userId) ||
-            (await db.Query("SELECT Id FROM dbo.Users WHERE Id=@id AND IsActive=1", ("id", userId))).Count == 0)
+            (await db.Query("SELECT id FROM users WHERE id=@id AND is_active=true", ("id", userId))).Count == 0)
             context.RejectPrincipal();
     };
     o.Events.OnRedirectToLogin = c => { c.Response.StatusCode = 401; return Task.CompletedTask; };
@@ -50,7 +50,7 @@ if (args.Contains("create-admin"))
 app.Use(async (ctx, next) =>
 {
     try { await next(); }
-    catch (SqlException e) when (e.Number is 2601 or 2627 or 547 or 2628 or 8152)
+    catch (PostgresException e) when (e.SqlState is "23505" or "23503" or "23514" or "22001" or "23502")
     {
         ctx.Response.StatusCode = 400;
         await ctx.Response.WriteAsJsonAsync(new { error = "The values conflict with an existing record or database rule." });
@@ -71,7 +71,7 @@ app.Use(async (ctx, next) =>
 });
 app.MapGet("/api/health", async (Db db) =>
 {
-    await db.Query("SELECT TOP (1) Id FROM dbo.Roles");
+    await db.Query("SELECT id FROM roles LIMIT 1");
     return new { status = "ok" };
 });
 app.MapGet("/api/auth/csrf", (HttpContext c, IAntiforgery a) => new { token = a.GetAndStoreTokens(c).RequestToken });
@@ -92,37 +92,38 @@ app.MapPost("/api/auth/login", async (Credentials input, HttpContext c, Db db) =
     var invalid = Results.Json(new { error = "Email or password is incorrect." }, statusCode: 401);
     if (!ValidEmail(input.Email) || string.IsNullOrEmpty(input.Password) || input.Password.Length > 128) return invalid;
     var email = NormalizeEmail(input.Email!);
-    var users = await db.Query("SELECT Id, PasswordHash FROM dbo.Users WHERE Email=@email AND IsActive=1", ("email", email));
+    var users = await db.Query("SELECT id, password_hash FROM users WHERE email=@email AND is_active=true", ("email", email));
     if (users.Count == 0 || new PasswordHasher<string>().VerifyHashedPassword(email, (string)users[0]["passwordHash"]!, input.Password) == PasswordVerificationResult.Failed) return invalid;
     var id = Convert.ToInt64(users[0]["id"]);
     await SignIn(c, id);
     return Results.Ok(await UserInfo(db, id));
 });
 app.MapPost("/api/auth/logout", async (HttpContext c) => { await c.SignOutAsync("session"); return Results.NoContent(); });
-app.MapGet("/api/categories", (Db db) => db.Query("SELECT Id,Name,Slug,Description FROM dbo.Categories ORDER BY Name"));
-app.MapGet("/api/tags", (Db db) => db.Query("SELECT Id,Name FROM dbo.Tags ORDER BY Name"));
+app.MapGet("/api/categories", (Db db) => db.Query("SELECT id,name,slug,description FROM categories ORDER BY name"));
+app.MapGet("/api/tags", (Db db) => db.Query("SELECT id,name FROM tags ORDER BY name"));
 app.MapGet("/api/contents", (string? q, long? categoryId, string? type, Db db) =>
 {
     var term = q?.Trim() ?? "";
     var pattern = "%" + term.Replace("~", "~~").Replace("%", "~%").Replace("_", "~_").Replace("[", "~[") + "%";
     return db.Query("""
-        SELECT TOP (100) c.Id,c.Title,c.Slug,LEFT(c.Body,220) AS Excerpt,c.ContentType,c.PublishedAt,u.FullName AS AuthorName
-        FROM dbo.PublicContents c JOIN dbo.Users u ON u.Id=c.AuthorId
-        WHERE (@q='' OR c.Title LIKE @pattern ESCAPE '~' OR c.Body LIKE @pattern ESCAPE '~')
-          AND (@type='' OR c.ContentType=@type)
-          AND (@category=0 OR EXISTS(SELECT 1 FROM dbo.ContentCategories cc WHERE cc.ContentId=c.Id AND cc.CategoryId=@category))
-        ORDER BY CASE WHEN @q<>'' AND c.Title LIKE @pattern ESCAPE '~' THEN 0 ELSE 1 END,c.PublishedAt DESC,c.Id DESC
+        SELECT c.id,c.title,c.slug,LEFT(c.body,220) AS excerpt,c.content_type,c.published_at,u.full_name AS author_name
+        FROM public_contents c JOIN users u ON u.id=c.author_id
+        WHERE (@q='' OR c.title LIKE @pattern ESCAPE '~' OR c.body LIKE @pattern ESCAPE '~')
+          AND (@type='' OR c.content_type=@type)
+          AND (@category=0 OR EXISTS(SELECT 1 FROM content_categories cc WHERE cc.content_id=c.id AND cc.category_id=@category))
+        ORDER BY CASE WHEN @q<>'' AND c.title LIKE @pattern ESCAPE '~' THEN 0 ELSE 1 END,c.published_at DESC,c.id DESC
+         LIMIT 100
         """, ("q", term), ("pattern", pattern), ("category", categoryId ?? 0), ("type", type ?? ""));
 });
 app.MapGet("/api/contents/{slug}", async (string slug, Db db) =>
 {
-    var rows = await db.Query("SELECT c.*,u.FullName AS AuthorName FROM dbo.PublicContents c JOIN dbo.Users u ON u.Id=c.AuthorId WHERE c.Slug=@slug", ("slug", slug));
+    var rows = await db.Query("SELECT c.*,u.full_name AS author_name FROM public_contents c JOIN users u ON u.id=c.author_id WHERE c.slug=@slug", ("slug", slug));
     return rows.Count == 0 ? Results.NotFound() : Results.Ok(await Detail(db, rows[0]));
 });
 
 app.MapGet("/api/contents/id/{id:long}", async (long id, Db db) =>
 {
-    var rows = await db.Query("SELECT c.*,u.FullName AS AuthorName FROM dbo.PublicContents c JOIN dbo.Users u ON u.Id=c.AuthorId WHERE c.Id=@id", ("id", id));
+    var rows = await db.Query("SELECT c.*,u.full_name AS author_name FROM public_contents c JOIN users u ON u.id=c.author_id WHERE c.id=@id", ("id", id));
     return rows.Count == 0 ? Results.NotFound() : Results.Ok(await Detail(db, rows[0]));
 });
 
@@ -131,15 +132,16 @@ work.MapGet("/contents", async (HttpContext c, Db db) =>
 {
     var access = await Access(db, Id(c));
     return Results.Ok(await db.Query("""
-        SELECT c.Id,c.Title,c.Slug,c.Status,c.ContentType,c.CreatedAt,c.UpdatedAt,c.AuthorId,u.FullName AS AuthorName
-        FROM dbo.Contents c JOIN dbo.Users u ON u.Id=c.AuthorId
-        WHERE @any=1 OR (c.AuthorId=@user AND @own=1) ORDER BY c.UpdatedAt DESC,c.Id DESC
+        SELECT c.id,c.title,c.slug,c.status,c.content_type,c.created_at,c.updated_at,c.author_id,u.full_name AS author_name
+        FROM contents c JOIN users u ON u.id=c.author_id
+        WHERE @any OR (c.author_id=@user AND @own) ORDER BY c.updated_at DESC,c.id DESC
+        
         """, ("user", Id(c)), ("any", CanViewAny(access)), ("own", CanViewOwn(access))));
 });
 work.MapGet("/contents/{id:long}", async (long id, HttpContext c, Db db) =>
 {
     var access = await Access(db, Id(c));
-    var rows = await db.Query("SELECT * FROM dbo.Contents WHERE Id=@id AND (@any=1 OR (AuthorId=@user AND @own=1))",
+    var rows = await db.Query("SELECT * FROM contents WHERE id=@id AND (@any OR (author_id=@user AND @own))",
         ("id", id), ("user", Id(c)), ("any", CanViewAny(access)), ("own", CanViewOwn(access)));
     return rows.Count == 0 ? Results.NotFound() : Results.Ok(await Detail(db, rows[0]));
 });
@@ -148,7 +150,7 @@ work.MapPut("/contents/{id:long}", (long id, ContentInput input, HttpContext c, 
 work.MapDelete("/contents/{id:long}", async (long id, HttpContext c, Db db) =>
 {
     var access = await Access(db, Id(c));
-    return await db.Exec("DELETE FROM dbo.Contents WHERE Id=@id AND (@any=1 OR (AuthorId=@user AND @own=1))",
+    return await db.Exec("DELETE FROM contents WHERE id=@id AND (@any OR (author_id=@user AND @own))",
         ("id", id), ("user", Id(c)), ("own", access.Contains("content.delete_own")), ("any", access.Contains("content.delete_any"))) == 0
         ? Results.NotFound() : Results.NoContent();
 });
@@ -160,9 +162,10 @@ foreach (var action in new[] { "publish", "unpublish" })
         if (!access.Contains("content.publish")) return Results.Forbid();
         var status = action == "publish" ? "published" : "unpublished";
         return await db.Exec("""
-            UPDATE dbo.Contents SET Status=@status, PublishedAt=CASE WHEN @status='published' THEN SYSUTCDATETIME() ELSE PublishedAt END
-            WHERE Id=@id AND (AuthorId=@user OR @any=1)
-            """, ("id", id), ("status", status), ("user", Id(c)), ("any", access.Contains("content.edit_any"))) == 0
+            UPDATE contents SET status=@status, published_at=CASE WHEN @status='published' THEN now() ELSE published_at END
+            WHERE id=@id AND (author_id=@user OR @any)
+            
+        """, ("id", id), ("status", status), ("user", Id(c)), ("any", access.Contains("content.edit_any"))) == 0
             ? Results.NotFound() : Results.NoContent();
     });
 }
@@ -189,7 +192,7 @@ static bool CanViewAny(HashSet<string> access) => access.Contains("content.edit_
 static bool CanViewOwn(HashSet<string> access) => access.Overlaps(["content.view_own", "content.edit_own", "content.delete_own", "content.publish"]);
 static async Task<object?> UserInfo(Db db, long id)
 {
-    var rows = await db.Query("SELECT Id,FullName,Email FROM dbo.Users WHERE Id=@id AND IsActive=1", ("id", id));
+    var rows = await db.Query("SELECT id,full_name,email FROM users WHERE id=@id AND is_active=true", ("id", id));
     if (rows.Count == 0) return null;
     rows[0]["roles"] = await AdminEndpoints.RolesFor(db, id);
     rows[0]["permissions"] = await Access(db, id);
@@ -203,8 +206,8 @@ static Task SignIn(HttpContext c, long id)
 static async Task<Dictionary<string, object?>> Detail(Db db, Dictionary<string, object?> row)
 {
     var id = ("id", row["id"]!);
-    row["categoryIds"] = (await db.Query("SELECT CategoryId FROM dbo.ContentCategories WHERE ContentId=@id", id)).Select(x => x["categoryId"]).ToArray();
-    row["tagIds"] = (await db.Query("SELECT TagId FROM dbo.ContentTags WHERE ContentId=@id", id)).Select(x => x["tagId"]).ToArray();
+    row["categoryIds"] = (await db.Query("SELECT category_id FROM content_categories WHERE content_id=@id", id)).Select(x => x["categoryId"]).ToArray();
+    row["tagIds"] = (await db.Query("SELECT tag_id FROM content_tags WHERE content_id=@id", id)).Select(x => x["tagId"]).ToArray();
     return row;
 }
 static async Task<IResult> Save(ContentInput i, long? id, HttpContext c, Db db)
@@ -215,27 +218,28 @@ static async Task<IResult> Save(ContentInput i, long? id, HttpContext c, Db db)
     var access = await Access(db, Id(c));
     if (id is null && !access.Contains("content.create")) return Results.Forbid();
     await using var conn = await db.Open();
-    await using var tx = (SqlTransaction)await conn.BeginTransactionAsync();
+    await using var tx = (NpgsqlTransaction)await conn.BeginTransactionAsync();
     (string, object)[] values = [("title", i.Title.Trim()), ("slug", i.Slug!), ("body", i.Body), ("type", i.ContentType), ("user", Id(c))];
     if (id is null)
     {
-        var rows = await db.QueryOn(conn, tx, "INSERT dbo.Contents(Title,Slug,Body,ContentType,AuthorId) OUTPUT inserted.Id VALUES(@title,@slug,@body,@type,@user)", values);
+        var rows = await db.QueryOn(conn, tx, "INSERT INTO contents(title,slug,body,content_type,author_id) VALUES(@title,@slug,@body,@type,@user) RETURNING id", values);
         id = Convert.ToInt64(rows[0]["id"]);
     }
     else if (await db.ExecOn(conn, tx, """
-        UPDATE dbo.Contents SET Title=@title,Slug=@slug,Body=@body,ContentType=@type
-        WHERE Id=@id AND (@any=1 OR (AuthorId=@user AND @own=1)) AND (Status<>'published' OR @publish=1)
+        UPDATE contents SET title=@title,slug=@slug,body=@body,content_type=@type
+        WHERE id=@id AND (@any OR (author_id=@user AND @own)) AND (status<>'published' OR @publish)
+        
         """, [.. values, ("id", id.Value), ("any", access.Contains("content.edit_any")),
         ("own", access.Contains("content.edit_own")), ("publish", access.Contains("content.publish"))]) == 0)
         return Results.NotFound();
-    await db.ExecOn(conn, tx, "DELETE FROM dbo.ContentCategories WHERE ContentId=@id", ("id", id.Value));
+    await db.ExecOn(conn, tx, "DELETE FROM content_categories WHERE content_id=@id", ("id", id.Value));
     foreach (var category in i.CategoryIds.Distinct())
-        await db.ExecOn(conn, tx, "INSERT dbo.ContentCategories(ContentId,CategoryId) VALUES(@id,@category)", ("id", id.Value), ("category", category));
+        await db.ExecOn(conn, tx, "INSERT INTO content_categories(content_id,category_id) VALUES(@id,@category)", ("id", id.Value), ("category", category));
     if (i.TagIds is not null)
     {
-        await db.ExecOn(conn, tx, "DELETE FROM dbo.ContentTags WHERE ContentId=@id", ("id", id.Value));
+        await db.ExecOn(conn, tx, "DELETE FROM content_tags WHERE content_id=@id", ("id", id.Value));
         foreach (var tag in i.TagIds.Distinct())
-            await db.ExecOn(conn, tx, "INSERT dbo.ContentTags(ContentId,TagId) VALUES(@id,@tag)", ("id", id.Value), ("tag", tag));
+            await db.ExecOn(conn, tx, "INSERT INTO content_tags(content_id,tag_id) VALUES(@id,@tag)", ("id", id.Value), ("tag", tag));
     }
     await tx.CommitAsync();
     return Results.Ok(new { id });

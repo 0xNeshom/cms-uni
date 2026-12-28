@@ -1,10 +1,10 @@
-using Microsoft.Data.SqlClient;
+using Npgsql;
 
 public sealed class Db(string connectionString)
 {
-    public async Task<SqlConnection> Open()
+    public async Task<NpgsqlConnection> Open()
     {
-        var connection = new SqlConnection(connectionString);
+        var connection = new NpgsqlConnection(connectionString);
         try
         {
             await connection.OpenAsync();
@@ -29,13 +29,13 @@ public sealed class Db(string connectionString)
         return await ExecOn(connection, null, sql, values);
     }
 
-    public async Task<int> ExecOn(SqlConnection connection, SqlTransaction? transaction, string sql, params (string, object)[] values)
+    public async Task<int> ExecOn(NpgsqlConnection connection, NpgsqlTransaction? transaction, string sql, params (string, object)[] values)
     {
         await using var command = Command(connection, transaction, sql, values);
         return await command.ExecuteNonQueryAsync();
     }
 
-    public async Task<List<Dictionary<string, object?>>> QueryOn(SqlConnection connection, SqlTransaction? transaction,
+    public async Task<List<Dictionary<string, object?>>> QueryOn(NpgsqlConnection connection, NpgsqlTransaction? transaction,
         string sql, params (string, object)[] values)
     {
         await using var command = Command(connection, transaction, sql, values);
@@ -47,7 +47,8 @@ public sealed class Db(string connectionString)
             for (var index = 0; index < reader.FieldCount; index++)
             {
                 var name = reader.GetName(index);
-                var key = char.ToLowerInvariant(name[0]) + name[1..];
+                var parts = name.Split('_');
+                var key = parts[0] + string.Concat(parts.Skip(1).Select(part => char.ToUpperInvariant(part[0]) + part[1..]));
                 var value = await reader.IsDBNullAsync(index) ? null : reader.GetValue(index);
                 row[key] = value is DateTime timestamp ? DateTime.SpecifyKind(timestamp, DateTimeKind.Utc) : value;
             }
@@ -56,9 +57,9 @@ public sealed class Db(string connectionString)
         return rows;
     }
 
-    static SqlCommand Command(SqlConnection connection, SqlTransaction? transaction, string sql, (string, object)[] values)
+    static NpgsqlCommand Command(NpgsqlConnection connection, NpgsqlTransaction? transaction, string sql, (string, object)[] values)
     {
-        var command = new SqlCommand(sql, connection, transaction);
+        var command = new NpgsqlCommand(sql, connection, transaction);
         foreach (var (name, value) in values) command.Parameters.AddWithValue(name, value);
         return command;
     }

@@ -1,5 +1,5 @@
 using Microsoft.AspNetCore.Identity;
-using Microsoft.Data.SqlClient;
+using Npgsql;
 
 internal static class Accounts
 {
@@ -15,11 +15,11 @@ internal static class Accounts
         var email = NormalizeEmail(input.Email!);
         var hash = new PasswordHasher<string>().HashPassword(email, input.Password!);
         await using var conn = await db.Open();
-        await using var tx = (SqlTransaction)await conn.BeginTransactionAsync();
-        var rows = await db.QueryOn(conn, tx, "INSERT dbo.Users(FullName,Email,PasswordHash) OUTPUT inserted.Id VALUES(@name,@email,@hash)",
+        await using var tx = (NpgsqlTransaction)await conn.BeginTransactionAsync();
+        var rows = await db.QueryOn(conn, tx, "INSERT INTO users(full_name,email,password_hash) VALUES(@name,@email,@hash) RETURNING id",
             ("name", input.FullName!.Trim()), ("email", email), ("hash", hash));
         var id = Convert.ToInt64(rows[0]["id"]);
-        if (await db.ExecOn(conn, tx, "INSERT dbo.UserRoles(UserId,RoleId) SELECT @id,Id FROM dbo.Roles WHERE Name=@role", ("id", id), ("role", role)) != 1)
+        if (await db.ExecOn(conn, tx, "INSERT INTO user_roles(user_id,role_id) SELECT @id,id FROM roles WHERE name=@role", ("id", id), ("role", role)) != 1)
             throw new InvalidOperationException("Apply the role seed before creating users.");
         await tx.CommitAsync();
         return id;
@@ -27,10 +27,11 @@ internal static class Accounts
     internal static async Task<HashSet<string>> Access(Db db, long id)
     {
         var rows = await db.Query("""
-            SELECT DISTINCT p.Name FROM dbo.Users u JOIN dbo.UserRoles ur ON ur.UserId=u.Id
-            JOIN dbo.RolePermissions rp ON rp.RoleId=ur.RoleId JOIN dbo.Permissions p ON p.Id=rp.PermissionId
-            WHERE u.Id=@id AND u.IsActive=1
-            """, ("id", id));
+            SELECT DISTINCT p.name FROM users u JOIN user_roles ur ON ur.user_id=u.id
+            JOIN role_permissions rp ON rp.role_id=ur.role_id JOIN permissions p ON p.id=rp.permission_id
+            WHERE u.id=@id AND u.is_active=true
+            
+        """, ("id", id));
         return rows.Select(r => (string)r["name"]!).ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 }
