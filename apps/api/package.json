@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "scripts": {
-    "build": "curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh && bash /tmp/dotnet-install.sh --channel 10.0 --install-dir ./.dotnet && ./.dotnet/dotnet publish Cms.Api.csproj --configuration Release --runtime linux-x64 --self-contained true --output out",
+    "build": "sh ../../scripts/build-api.sh",
     "start": "./out/Cms.Api --urls http://0.0.0.0:${PORT:-3000}"
   }
 }

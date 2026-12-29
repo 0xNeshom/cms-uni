@@ -7,3 +7,6 @@
 **/obj/
 **/TestResults/
 **/*.tsbuildinfo
+
+/apps/api/.dotnet/
+/apps/api/out/

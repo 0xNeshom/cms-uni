@@ -1,0 +1,10 @@
+{
+  "name": "fieldnotes-cms",
+  "private": true,
+  "scripts": {
+    "install:web": "npm --prefix apps/web ci",
+    "build": "npm --prefix apps/api run build && API_URL=http://127.0.0.1:5080 npm --prefix apps/web run build",
+    "start": "API_URL=http://127.0.0.1:5080 npm --prefix apps/web run start -- --hostname 0.0.0.0 --port ${PORT:-3000}",
+    "start:api": "ASPNETCORE_ENVIRONMENT=Production ./apps/api/out/Cms.Api --urls http://127.0.0.1:5080"
+  }
+}
